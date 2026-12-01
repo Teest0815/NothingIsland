@@ -607,7 +607,10 @@ internal fun IslandHostBody() {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        if (pressed && mode != Mode.IDLE) 0.95f else 1f,
+        // Nur die kleine Pille federt beim Drücken ein. Große Ansichten (z. B. das Schnellpanel, das sich bei langem
+        // Drücken öffnet, solange der Finger noch unten ist) würden sonst um die Mitte schrumpfen, ihre Oberkante
+        // rutscht nach unten und beim Loslassen wieder zurück.
+        if (pressed && (mode == Mode.COMPACT || mode == Mode.MESSAGE)) 0.95f else 1f,
         spring(dampingRatio = 0.55f, stiffness = 700f),
         label = "press",
     )
