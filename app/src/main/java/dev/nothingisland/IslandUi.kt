@@ -649,6 +649,8 @@ internal fun IslandHostBody() {
     // Musik: Wischen dehnt die Pille in die Richtung und wechselt den Song.
     var stretchPx by remember { mutableFloatStateOf(0f) }
     var stretchRaw by remember { mutableFloatStateOf(0f) }
+    // Musik überspringen: gummiartige Dehnung in Zugrichtung (-1..1, Vorzeichen = Richtung), wie beim Herunterziehen.
+    var skipRubber by remember { mutableFloatStateOf(0f) }
     // Meldung nach unten ziehen = als gelesen markieren (nur wenn die App die Aktion anbietet).
     val alertNow by rememberUpdatedState(alert)
     val canPullRead = mode == Mode.ALERT && s.swipeDownRead && (alert ?: lastAlert)?.markRead != null
@@ -851,6 +853,18 @@ internal fun IslandHostBody() {
                     scaleY = pressScale * pop * bump.value.coerceAtMost(1.05f) * wakeScale.value
                     translationX = (if (vert) 0f else swipeX.value + stretchPx / 2f) + (if (vert) outSgn * pullY else 0f)
                     translationY = (if (vert) swipeX.value + stretchPx / 2f else pullY) + dropY.value
+                    if (skipRubber != 0f) {
+                        val a = abs(skipRubber)
+                        if (vert) {
+                            scaleY *= 1f + 0.16f * a
+                            scaleX *= 1f - 0.12f * a
+                            transformOrigin = TransformOrigin(if (rot == 1) 0f else 1f, if (skipRubber > 0f) 0f else 1f)
+                        } else {
+                            scaleX *= 1f + 0.16f * a
+                            scaleY *= 1f - 0.12f * a
+                            transformOrigin = TransformOrigin(if (skipRubber > 0f) 0f else 1f, 0.5f)
+                        }
+                    }
                     if (rubber != 0f) {
                         // Zieht sich etwas in die Höhe und wird schmaler.
                         if (vert) {
@@ -987,26 +1001,29 @@ internal fun IslandHostBody() {
                         // Gummiband: je weiter gezogen, desto mehr Widerstand, ohne harten Anschlag.
                         fun band(raw: Float) = maxS * kotlin.math.tanh(raw / (maxS * 1.7f))
                         val release: () -> Unit = {
-                            val from = stretchPx
-                            val doSkip = abs(from) > trigger
+                            val from = skipRubber
+                            val doSkip = abs(band(stretchRaw)) > trigger
                             if (doSkip) {
                                 val tc = curForSkip?.media?.transportControls
                                 runCatching { if (from > 0) tc?.skipToNext() else tc?.skipToPrevious() }
                             }
+                            val dir = if (stretchRaw > 0f) 1f else -1f
                             stretchRaw = 0f
                             armed = false
                             swipeScope.launch {
+                                // Federt wie beim Herunterziehen mit Nachschwingen zurück (Richtung bleibt für die Dehnung erhalten).
                                 androidx.compose.animation.core.animate(
-                                    from, 0f,
-                                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 260f),
-                                ) { v, _ -> stretchPx = v }
+                                    abs(from), 0f,
+                                    animationSpec = spring(dampingRatio = 0.3f, stiffness = 700f),
+                                ) { v, _ -> skipRubber = dir * v }
+                                skipRubber = 0f
                             }
                         }
                         val onStretch: (androidx.compose.ui.input.pointer.PointerInputChange, Float) -> Unit = { change, dragAmount ->
                             change.consume()
                             stretchRaw += dragAmount
-                            stretchPx = band(stretchRaw)
-                            val over = abs(stretchPx) > trigger
+                            skipRubber = kotlin.math.tanh(stretchRaw / (maxS * 1.4f))
+                            val over = abs(band(stretchRaw)) > trigger
                             if (over && !armed && s.haptics) QuickActions.haptic(ctx, 1)
                             armed = over
                         }
