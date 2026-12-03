@@ -1014,7 +1014,7 @@ internal fun IslandHostBody() {
                                 // Federt wie beim Herunterziehen mit Nachschwingen zurück (Richtung bleibt für die Dehnung erhalten).
                                 androidx.compose.animation.core.animate(
                                     from, 0f,
-                                    animationSpec = spring(dampingRatio = 0.5f, stiffness = 650f),
+                                    animationSpec = spring(dampingRatio = 0.28f, stiffness = 600f),
                                 ) { v, _ -> skipRubber = v }
                                 skipRubber = 0f
                             }
