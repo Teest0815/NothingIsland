@@ -67,7 +67,8 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
-private const val STEP_MS = 7000
+/** Lesezeit je Schritt: wächst mit der Textlänge. */
+private fun stepMs(s: TutorialStep) = (5500 + 55 * s.body.length).coerceIn(8500, 13000)
 
 private class TutorialStep(val title: String, val body: String, val demo: @Composable (Float) -> Unit)
 
@@ -94,6 +95,15 @@ private fun Bar(w: Float, h: Float, c: Color) {
     Box(Modifier.size(w.dp, h.dp).clip(RoundedCornerShape(50)).background(c))
 }
 
+/** Ruhezustand der kleinen Pille: drei Punkte. */
+@Composable
+private fun Dots(alpha: Float) {
+    if (alpha <= 0.01f) return
+    Row(Modifier.graphicsLayer { this.alpha = alpha }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(3) { Box(Modifier.size(5.dp).clip(CircleShape).background(if (it == 1) Fg else Color(0xFF6A6A72))) }
+    }
+}
+
 @Composable
 private fun CardLines() {
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,11 +117,16 @@ private fun CardLines() {
 }
 
 @Composable
-private fun Phone(t: Float, content: @Composable BoxScope.() -> Unit) {
+private fun Phone(t: Float, caption: String = "", content: @Composable BoxScope.() -> Unit) {
     val a = seg(t, 0f, 0.06f) * (1f - seg(t, 0.94f, 1f))
     val shape = RoundedCornerShape(36.dp)
     Box(Modifier.size(260.dp, 330.dp).clip(shape).background(Color(0xFF0C0C0F)).border(1.5.dp, Color(0xFF2B2B31), shape)) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = a }, content = content)
+        if (caption.isNotEmpty()) Text(
+            caption, color = Fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.5.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
+                .clip(RoundedCornerShape(50)).background(Color(0xFF1E1E23)).padding(horizontal = 16.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -139,20 +154,18 @@ private fun BoxScope.TopPill(w: Float, h: Float, y: Float = 16f, modifier: Modif
 // ------------------------------------------------------------------ Demos
 
 @Composable
-private fun DemoTap(t: Float) = Phone(t) {
+private fun DemoTap(t: Float) = Phone(t, "1× TIPPEN") {
     val open = if (t < 0.72f) springy(seg(t, 0.22f, 0.52f)) else 1f - eio(seg(t, 0.72f, 0.9f))
     TopPill(mix(112f, 232f, open), mix(26f, 92f, open)) {
         Box(Modifier.graphicsLayer { alpha = seg(open, 0.45f, 0.9f) }) { CardLines() }
-        Row(Modifier.graphicsLayer { alpha = 1f - seg(open, 0f, 0.35f) }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            repeat(3) { Box(Modifier.size(5.dp).clip(CircleShape).background(if (it == 1) Fg else Color(0xFF55555C))) }
-        }
+        Dots(1f - seg(open, 0f, 0.35f))
     }
     val fa = maxOf(visible(t, 0.06f, 0.34f), visible(t, 0.6f, 0.86f))
     Finger(130f, 29f, maxOf(pulse(t, 0.14f, 0.2f, 0.27f), pulse(t, 0.68f, 0.72f, 0.78f)), fa)
 }
 
 @Composable
-private fun DemoPullDown(t: Float) = Phone(t) {
+private fun DemoPullDown(t: Float) = Phone(t, "NACH UNTEN ZIEHEN") {
     val open = springy(seg(t, 0.04f, 0.28f))
     val r = eio(seg(t, 0.42f, 0.6f))
     val fly = eio(seg(t, 0.62f, 0.8f))
@@ -167,7 +180,7 @@ private fun DemoPullDown(t: Float) = Phone(t) {
             scaleY = (1f + 0.1f * r * (1f - fly)) * s
             alpha = 1f - seg(t, 0.7f, 0.82f)
         },
-    ) { Box(Modifier.graphicsLayer { alpha = seg(open, 0.5f, 0.95f) }) { CardLines() } }
+    ) { Dots(1f - seg(open, 0f, 0.35f)); Box(Modifier.graphicsLayer { alpha = seg(open, 0.5f, 0.95f) }) { CardLines() } }
     Finger(130f, 50f + pull, if (t in 0.4f..0.62f) 1f else 0f, visible(t, 0.34f, 0.66f))
     Text(
         "✓ GELESEN", color = Fg, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
@@ -176,7 +189,7 @@ private fun DemoPullDown(t: Float) = Phone(t) {
 }
 
 @Composable
-private fun DemoSwipe(t: Float) = Phone(t) {
+private fun DemoSwipe(t: Float) = Phone(t, "ZUR SEITE WISCHEN") {
     val open = springy(seg(t, 0.04f, 0.28f))
     val drag = eio(seg(t, 0.4f, 0.58f))
     val fly = eio(seg(t, 0.6f, 0.74f))
@@ -188,12 +201,12 @@ private fun DemoSwipe(t: Float) = Phone(t) {
             rotationZ = tx / 232f * 9f
             alpha = 1f - seg(t, 0.62f, 0.76f)
         },
-    ) { Box(Modifier.graphicsLayer { alpha = seg(open, 0.5f, 0.95f) }) { CardLines() } }
+    ) { Dots(1f - seg(open, 0f, 0.35f)); Box(Modifier.graphicsLayer { alpha = seg(open, 0.5f, 0.95f) }) { CardLines() } }
     Finger(130f + drag * 90f, 56f, if (t in 0.38f..0.6f) 1f else 0f, visible(t, 0.32f, 0.64f))
 }
 
 @Composable
-private fun DemoStack(t: Float) = Phone(t) {
+private fun DemoStack(t: Float) = Phone(t, "OBERSTE WEGWISCHEN") {
     val open = springy(seg(t, 0.04f, 0.26f))
     val drag = eio(seg(t, 0.3f, 0.46f))
     val fly = eio(seg(t, 0.48f, 0.62f))
@@ -222,7 +235,7 @@ private fun DemoStack(t: Float) = Phone(t) {
 }
 
 @Composable
-private fun DemoMusic(t: Float) = Phone(t) {
+private fun DemoMusic(t: Float) = Phone(t, "LINKS / RECHTS ZIEHEN") {
     val r = eio(seg(t, 0.3f, 0.5f))
     val q = seg(t, 0.52f, 0.92f)
     val stretch = if (t < 0.52f) r else exp(-5f * q) * cos(16f * q)
@@ -251,9 +264,14 @@ private fun DemoMusic(t: Float) = Phone(t) {
 }
 
 @Composable
-private fun DemoPanel(t: Float) = Phone(t) {
+private fun DemoPanel(t: Float) = Phone(t, "GEDRÜCKT HALTEN") {
     val open = if (t < 0.88f) springy(seg(t, 0.42f, 0.7f)) else 1f - eio(seg(t, 0.88f, 0.97f))
-    TopPill(mix(112f, 232f, open), mix(26f, 150f, open)) {
+    val squeeze = 1f - 0.06f * pulse(t, 0.12f, 0.2f, 0.42f)
+    TopPill(
+        mix(112f, 232f, open), mix(26f, 150f, open),
+        modifier = Modifier.graphicsLayer { scaleX = squeeze; scaleY = squeeze },
+    ) {
+        Dots(1f - seg(open, 0f, 0.35f))
         Column(
             Modifier.graphicsLayer { alpha = seg(open, 0.5f, 0.9f) },
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -276,22 +294,23 @@ private fun DemoPanel(t: Float) = Phone(t) {
         }
     }
     val hold = seg(t, 0.12f, 0.42f)
-    if (t in 0.1f..0.46f) Canvas(Modifier.offset((130f - 24f).dp, (29f - 24f).dp).size(48.dp)) {
+    if (t in 0.1f..0.46f) Canvas(Modifier.offset((130f - 30f).dp, (29f - 30f).dp).size(60.dp)) {
         drawArc(
             Color.White.copy(alpha = 0.85f), -90f, 360f * hold, false,
             topLeft = Offset(2.dp.toPx(), 2.dp.toPx()), size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
-            style = Stroke(2.5.dp.toPx()),
+            style = Stroke(3.5.dp.toPx()),
         )
     }
     Finger(130f, 29f, if (t in 0.1f..0.44f) 1f else 0f, visible(t, 0.06f, 0.48f))
 }
 
 @Composable
-private fun DemoDoubleTap(t: Float) = Phone(t) {
+private fun DemoDoubleTap(t: Float) = Phone(t, "2× SCHNELL TIPPEN") {
     val flash = maxOf(pulse(t, 0.14f, 0.18f, 0.24f), pulse(t, 0.28f, 0.32f, 0.38f))
     val open = if (t < 0.85f) springy(seg(t, 0.42f, 0.62f)) else 1f - eio(seg(t, 0.85f, 0.95f))
     TopPill(mix(112f, 190f, open), mix(26f, 34f, open)) {
         Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f * flash)))
+        Dots(1f - seg(open, 0f, 0.35f))
         Text(
             "Taschenlampe an", color = Fg, fontSize = 12.sp, maxLines = 1,
             modifier = Modifier.graphicsLayer { alpha = seg(open, 0.5f, 0.95f) },
@@ -301,10 +320,11 @@ private fun DemoDoubleTap(t: Float) = Phone(t) {
 }
 
 @Composable
-private fun DemoPrinter(t: Float) = Phone(t) {
+private fun DemoPrinter(t: Float) = Phone(t, "ERSCHEINT VON SELBST") {
     val open = springy(seg(t, 0.06f, 0.3f))
     val prog = seg(t, 0.45f, 0.9f)
     TopPill(mix(112f, 236f, open), mix(26f, 96f, open)) {
+        Dots(1f - seg(open, 0f, 0.35f))
         Row(Modifier.graphicsLayer { alpha = seg(open, 0.5f, 0.95f) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(46.dp)) {
                 val k = size.width / 100f
@@ -388,7 +408,7 @@ fun TutorialDialog(onClose: () -> Unit) {
     LaunchedEffect(step, paused) {
         if (snapped != step) { prog.snapTo(0f); snapped = step }
         if (!paused) {
-            val rest = ((1f - prog.value) * STEP_MS).toInt().coerceAtLeast(1)
+            val rest = ((1f - prog.value) * stepMs(STEPS[step])).toInt().coerceAtLeast(1)
             prog.animateTo(1f, tween(rest, easing = LinearEasing))
             if (step < last) go(step + 1)
         }
