@@ -1006,7 +1006,7 @@ internal fun IslandHostBody() {
                             val doSkip = abs(band(stretchRaw)) > trigger
                             if (doSkip) {
                                 val tc = curForSkip?.media?.transportControls
-                                runCatching { if (from > 0) tc?.skipToNext() else tc?.skipToPrevious() }
+                                runCatching { if (stretchRaw > 0f) tc?.skipToNext() else tc?.skipToPrevious() }
                             }
                             stretchRaw = 0f
                             armed = false
