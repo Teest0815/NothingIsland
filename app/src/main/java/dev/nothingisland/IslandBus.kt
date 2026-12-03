@@ -156,6 +156,10 @@ data class IslandSettings(
     val hapticAmp: Int = 110,
     /** Equalizer-Balken bei laufender Musik. */
     val equalizer: Boolean = true,
+    /** Drehender Punktkreis um Symbole bei Meldungen und Aktivitäten. */
+    val dotRing: Boolean = true,
+    /** Pausierte Musik nach so vielen Minuten ausblenden (0 = nie). */
+    val musicHideMin: Int = 0,
     /** System-Pop-ups (Heads-up) anderer Apps ausschalten, solange die Island läuft. Braucht WRITE_SECURE_SETTINGS. */
     val suppressPopups: Boolean = false,
     /** Island ausblenden bei Vollbild (Video, Spiel) bzw. im Querformat. Eingehende Anrufe bleiben sichtbar. */
@@ -663,6 +667,8 @@ object IslandBus {
             hapticMs = p.getInt("hapticMs", d.hapticMs),
             hapticAmp = p.getInt("hapticAmp", d.hapticAmp),
             equalizer = p.getBoolean("equalizer", d.equalizer),
+            dotRing = p.getBoolean("dotRing", d.dotRing),
+            musicHideMin = p.getInt("musicHideMin", d.musicHideMin).coerceIn(0, 120),
             suppressPopups = p.getBoolean("suppressPopups", d.suppressPopups),
             hideFullscreen = p.getBoolean("hideFullscreen", d.hideFullscreen),
             hideLandscape = p.getBoolean("hideLandscape", d.hideLandscape),
@@ -761,6 +767,8 @@ object IslandBus {
             .putInt("hapticMs", s.hapticMs)
             .putInt("hapticAmp", s.hapticAmp)
             .putBoolean("equalizer", s.equalizer)
+            .putBoolean("dotRing", s.dotRing)
+            .putInt("musicHideMin", s.musicHideMin)
             .putBoolean("suppressPopups", s.suppressPopups)
             .putBoolean("hideFullscreen", s.hideFullscreen)
             .putBoolean("hideLandscape", s.hideLandscape)

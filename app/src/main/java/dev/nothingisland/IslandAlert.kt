@@ -440,6 +440,7 @@ internal fun ActionButton(a: IslandAction, sc: Float, onUsed: () -> Unit) {
 /** Punktmatrix-Ring im Glyph-Stil mit umlaufendem Lichtpunkt. */
 @Composable
 internal fun DotRing(modifier: Modifier = Modifier, dots: Int = 24) {
+    if (!IslandBus.settings.collectAsState().value.dotRing) return
     val transition = rememberInfiniteTransition(label = "ring")
     val head by transition.animateFloat(
         initialValue = 0f,

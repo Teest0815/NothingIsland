@@ -212,6 +212,15 @@ internal fun IslandHostBody() {
     }
     val preview by IslandBus.preview.collectAsState()
     val ongoing = if (s.showOngoing) ongoingAll else emptyList()
+    // Lange pausierte Musik verschwindet aus der Pille (läuft sie wieder, kommt sie von selbst zurück).
+    val pausedMedia = ongoingAll.firstOrNull { it.kind == Kind.MEDIA && !it.playing }
+    val hasPlayingMedia = ongoingAll.any { it.kind == Kind.MEDIA && it.playing }
+    LaunchedEffect(pausedMedia?.key, hasPlayingMedia, s.musicHideMin) {
+        val m = pausedMedia ?: return@LaunchedEffect
+        if (s.musicHideMin <= 0 || hasPlayingMedia) return@LaunchedEffect
+        kotlinx.coroutines.delay(s.musicHideMin * 60_000L)
+        IslandBus.removeOngoing(m.key)
+    }
 
     var touch by remember { mutableIntStateOf(0) }
     var pullY by remember { mutableFloatStateOf(0f) }

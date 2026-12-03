@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
     private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    private var tutorialOpen by mutableStateOf(false)
     private var photoFor = ""
     private val photoPick = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val id = photoFor
@@ -186,6 +187,14 @@ class MainActivity : ComponentActivity() {
         @Suppress("UNUSED_VARIABLE") val key = refreshKey
         val s by IslandBus.settings.collectAsState()
         IslandTheme.apply(s)
+        LaunchedEffect(Unit) {
+            val sp = getSharedPreferences("island_prefs", MODE_PRIVATE)
+            if (!sp.getBoolean("tutorialSeen", false)) tutorialOpen = true
+        }
+        if (tutorialOpen) TutorialDialog {
+            tutorialOpen = false
+            getSharedPreferences("island_prefs", MODE_PRIVATE).edit().putBoolean("tutorialSeen", true).apply()
+        }
         // Tab und Scrollposition liegen außerhalb des key-Blocks, damit ein Theme-Wechsel sie nicht zurücksetzt.
         var tab by rememberSaveable { mutableIntStateOf(0) }
         val scroll = rememberScrollState()
@@ -275,6 +284,7 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault("Version unbekannt")
         }
         Text(ver, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+        PillButton("TUTORIAL ANSEHEN", filled = false, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { tutorialOpen = true }
 
         // Update-Hinweis: sucht beim Öffnen (höchstens alle 6 Stunden) oder auf Knopfdruck.
         val sUpd by IslandBus.settings.collectAsState()
@@ -642,6 +652,7 @@ class MainActivity : ComponentActivity() {
             ToggleRow("Meldungen derselben App zu einer Karte zusammenfassen (statt stapeln)", s.groupNotif) { c -> edit { it.copy(groupNotif = c) } }
             ToggleRow("Nachrichten einer Person zu einer Karte zusammenfassen (mit Zähler)", s.groupBySender) { c -> edit { it.copy(groupBySender = c) } }
             ToggleRow("Bestätigungscodes erkennen (Tippen kopiert)", s.otpCodes) { c -> edit { it.copy(otpCodes = c) } }
+            ToggleRow("Drehender Punktkreis um das Symbol", s.dotRing) { c -> edit { it.copy(dotRing = c) } }
             ToggleRow("Bilder und Sticker anzeigen (z. B. WhatsApp)", s.showPictures) { c -> edit { it.copy(showPictures = c) } }
             Text("Symbol in der kleinen Pille: Meldungen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -729,6 +740,12 @@ class MainActivity : ComponentActivity() {
             ToggleRow("Equalizer-Balken bei laufender Musik", s.equalizer) { c -> edit { it.copy(equalizer = c) } }
             ToggleRow("Podcast: Vor-/Zurückspulen-Tasten", s.mediaSeek) { c -> edit { it.copy(mediaSeek = c) } }
             ToggleRow("Wischen links/rechts: Song zurück/vor", s.swipeSkip) { c -> edit { it.copy(swipeSkip = c) } }
+            Text("Pausierte Musik ausblenden nach", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "NIE", 1 to "1 MIN", 2 to "2 MIN", 5 to "5 MIN", 10 to "10 MIN", 30 to "30 MIN").forEach { (k, n) ->
+                    Chip(n, s.musicHideMin == k) { edit { it.copy(musicHideMin = k) } }
+                }
+            }
         }
 
         FoldCard("TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)", false) {
