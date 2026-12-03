@@ -856,12 +856,12 @@ internal fun IslandHostBody() {
                     if (skipRubber != 0f) {
                         val a = abs(skipRubber)
                         if (vert) {
-                            scaleY *= 1f + 0.16f * a
-                            scaleX *= 1f - 0.12f * a
+                            scaleY *= 1f + 0.08f * a
+                            scaleX *= 1f - 0.05f * a
                             transformOrigin = TransformOrigin(if (rot == 1) 0f else 1f, if (skipRubber > 0f) 0f else 1f)
                         } else {
-                            scaleX *= 1f + 0.16f * a
-                            scaleY *= 1f - 0.12f * a
+                            scaleX *= 1f + 0.08f * a
+                            scaleY *= 1f - 0.05f * a
                             transformOrigin = TransformOrigin(if (skipRubber > 0f) 0f else 1f, 0.5f)
                         }
                     }
@@ -1014,7 +1014,7 @@ internal fun IslandHostBody() {
                                 // Federt wie beim Herunterziehen mit Nachschwingen zurück (Richtung bleibt für die Dehnung erhalten).
                                 androidx.compose.animation.core.animate(
                                     abs(from), 0f,
-                                    animationSpec = spring(dampingRatio = 0.3f, stiffness = 700f),
+                                    animationSpec = spring(dampingRatio = 0.5f, stiffness = 650f),
                                 ) { v, _ -> skipRubber = dir * v }
                                 skipRubber = 0f
                             }
@@ -1022,7 +1022,7 @@ internal fun IslandHostBody() {
                         val onStretch: (androidx.compose.ui.input.pointer.PointerInputChange, Float) -> Unit = { change, dragAmount ->
                             change.consume()
                             stretchRaw += dragAmount
-                            skipRubber = kotlin.math.tanh(stretchRaw / (maxS * 1.4f))
+                            skipRubber = kotlin.math.tanh(stretchRaw / (maxS * 0.7f))
                             val over = abs(band(stretchRaw)) > trigger
                             if (over && !armed && s.haptics) QuickActions.haptic(ctx, 1)
                             armed = over
