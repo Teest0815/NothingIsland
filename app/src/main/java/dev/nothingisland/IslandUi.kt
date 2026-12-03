@@ -650,7 +650,8 @@ internal fun IslandHostBody() {
     var stretchPx by remember { mutableFloatStateOf(0f) }
     var stretchRaw by remember { mutableFloatStateOf(0f) }
     // Musik überspringen: gummiartige Dehnung in Zugrichtung (-1..1, Vorzeichen = Richtung), wie beim Herunterziehen.
-    var skipRubber by remember { mutableFloatStateOf(0f) }
+    var skipRubber by remember { mutableFloatStateOf(0f) } // Stärke: beim Zurückfedern darf sie kurz negativ werden (Nachschwingen)
+    var skipDir by remember { mutableFloatStateOf(1f) } // Zugrichtung, bleibt beim Zurückfedern fest (sonst springt der Ankerpunkt hin und her)
     // Meldung nach unten ziehen = als gelesen markieren (nur wenn die App die Aktion anbietet).
     val alertNow by rememberUpdatedState(alert)
     val canPullRead = mode == Mode.ALERT && s.swipeDownRead && (alert ?: lastAlert)?.markRead != null
@@ -854,15 +855,15 @@ internal fun IslandHostBody() {
                     translationX = (if (vert) 0f else swipeX.value + stretchPx / 2f) + (if (vert) outSgn * pullY else 0f)
                     translationY = (if (vert) swipeX.value + stretchPx / 2f else pullY) + dropY.value
                     if (skipRubber != 0f) {
-                        val a = abs(skipRubber)
+                        val a = skipRubber
                         if (vert) {
                             scaleY *= 1f + 0.08f * a
                             scaleX *= 1f - 0.05f * a
-                            transformOrigin = TransformOrigin(if (rot == 1) 0f else 1f, if (skipRubber > 0f) 0f else 1f)
+                            transformOrigin = TransformOrigin(if (rot == 1) 0f else 1f, if (skipDir > 0f) 0f else 1f)
                         } else {
                             scaleX *= 1f + 0.08f * a
                             scaleY *= 1f - 0.05f * a
-                            transformOrigin = TransformOrigin(if (skipRubber > 0f) 0f else 1f, 0.5f)
+                            transformOrigin = TransformOrigin(if (skipDir > 0f) 0f else 1f, 0.5f)
                         }
                     }
                     if (rubber != 0f) {
@@ -1007,22 +1008,22 @@ internal fun IslandHostBody() {
                                 val tc = curForSkip?.media?.transportControls
                                 runCatching { if (from > 0) tc?.skipToNext() else tc?.skipToPrevious() }
                             }
-                            val dir = if (stretchRaw > 0f) 1f else -1f
                             stretchRaw = 0f
                             armed = false
                             swipeScope.launch {
                                 // Federt wie beim Herunterziehen mit Nachschwingen zurück (Richtung bleibt für die Dehnung erhalten).
                                 androidx.compose.animation.core.animate(
-                                    abs(from), 0f,
+                                    from, 0f,
                                     animationSpec = spring(dampingRatio = 0.5f, stiffness = 650f),
-                                ) { v, _ -> skipRubber = dir * v }
+                                ) { v, _ -> skipRubber = v }
                                 skipRubber = 0f
                             }
                         }
                         val onStretch: (androidx.compose.ui.input.pointer.PointerInputChange, Float) -> Unit = { change, dragAmount ->
                             change.consume()
                             stretchRaw += dragAmount
-                            skipRubber = kotlin.math.tanh(stretchRaw / (maxS * 0.7f))
+                            if (abs(stretchRaw) > 1f) skipDir = if (stretchRaw > 0f) 1f else -1f
+                            skipRubber = kotlin.math.tanh(abs(stretchRaw) / (maxS * 0.7f))
                             val over = abs(band(stretchRaw)) > trigger
                             if (over && !armed && s.haptics) QuickActions.haptic(ctx, 1)
                             armed = over
