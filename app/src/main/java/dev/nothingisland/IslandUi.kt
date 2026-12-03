@@ -865,6 +865,9 @@ internal fun IslandHostBody() {
                             scaleY *= 1f - 0.05f * a
                             transformOrigin = TransformOrigin(if (skipDir > 0f) 0f else 1f, 0.5f)
                         }
+                        // Die Gegenseite zieht sich ein Stück mit hinein (wird kurz schmaler) und federt mit zurück.
+                        if (vert) translationY += skipDir * a * size.height * 0.04f
+                        else translationX += skipDir * a * size.width * 0.04f
                     }
                     if (rubber != 0f) {
                         // Zieht sich etwas in die Höhe und wird schmaler.
@@ -1328,6 +1331,8 @@ internal fun IslandHostBody() {
                     Box(
                         Modifier.graphicsLayer {
                             alpha = circleScale.coerceIn(0f, 1f)
+                            // Zieht man die Pille zur runden Bubble, weicht diese mit aus und federt mit zurück.
+                            if (skipDir > 0f && skipRubber != 0f) translationX = skipRubber * 0.12f * width.toPx()
                             scaleX = circleScale.coerceAtLeast(0f)
                             scaleY = circleScale.coerceAtLeast(0f)
                         },
