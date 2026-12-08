@@ -399,7 +399,7 @@ internal fun IslandHostBody() {
         hidden = replying,
         onBusy = { topBusy = it },
         more = 0,
-        behind = if (s.multiNotif) pendingList.take(2) else emptyList(),
+        behind = if (s.multiNotif) pendingList.filter { it.id != alert?.id && !(alert != null && it.key.isNotEmpty() && it.key == alert.key && it.title == alert.title && it.text == alert.text) }.take(2) else emptyList(),
         onMute = { a ->
             if (!a.pkg.startsWith("test.")) IslandBus.mute(a.pkg, s.muteMinutes)
             if (s.haptics) QuickActions.haptic(ctx, s.hapticLevel)

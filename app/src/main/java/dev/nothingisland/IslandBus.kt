@@ -550,6 +550,16 @@ object IslandBus {
     }
 
     fun post(event: IslandEvent) {
+        postInner(event)
+        // Dieselbe Meldung darf nie zusätzlich dahinter im Stapel liegen (sonst erscheint sie doppelt, einmal blass dahinter).
+        _current.value?.let { c ->
+            _pending.update { l ->
+                l.filterNot { it.id == c.id || (c.key.isNotEmpty() && it.key == c.key && it.title == c.title && it.text == c.text) }
+            }
+        }
+    }
+
+    private fun postInner(event: IslandEvent) {
         val cur = _current.value
         if (_settings.value.multiNotif && cur != null && !cur.quiet && !event.quiet) {
             if (sameGroup(cur, event)) {

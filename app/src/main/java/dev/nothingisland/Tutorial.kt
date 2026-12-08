@@ -3,6 +3,13 @@ package dev.nothingisland
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -70,7 +77,13 @@ import kotlin.math.sin
 /** Lesezeit je Schritt: wächst mit der Textlänge. */
 private fun stepMs(s: TutorialStep) = (5500 + 55 * s.body.length).coerceIn(8500, 13000)
 
-private class TutorialStep(val title: String, val body: String, val demo: @Composable (Float) -> Unit)
+private class TutorialStep(
+    val title: String,
+    val body: String,
+    /** Einstellungsseite statt Vorführung (läuft nicht von selbst weiter). */
+    val settings: (@Composable () -> Unit)? = null,
+    val demo: @Composable (Float) -> Unit = {},
+)
 
 private fun seg(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
 private fun eio(p: Float) = p * p * (3f - 2f * p)
@@ -264,9 +277,10 @@ private fun DemoMusic(t: Float) = Phone(t, "LINKS / RECHTS ZIEHEN") {
 }
 
 @Composable
-private fun DemoPanel(t: Float) = Phone(t, "GEDRÜCKT HALTEN") {
-    val open = if (t < 0.88f) springy(seg(t, 0.42f, 0.7f)) else 1f - eio(seg(t, 0.88f, 0.97f))
-    val squeeze = 1f - 0.06f * pulse(t, 0.12f, 0.2f, 0.42f)
+private fun DemoPanel(t: Float, hold: Boolean) = Phone(t, if (hold) "GEDRÜCKT HALTEN" else "1× TIPPEN (PILLE LEER)") {
+    val o0 = if (hold) 0.42f else 0.26f
+    val open = if (t < 0.88f) springy(seg(t, o0, o0 + 0.28f)) else 1f - eio(seg(t, 0.88f, 0.97f))
+    val squeeze = if (hold) 1f - 0.06f * pulse(t, 0.12f, 0.2f, 0.42f) else 1f
     TopPill(
         mix(112f, 232f, open), mix(26f, 150f, open),
         modifier = Modifier.graphicsLayer { scaleX = squeeze; scaleY = squeeze },
@@ -280,7 +294,7 @@ private fun DemoPanel(t: Float) = Phone(t, "GEDRÜCKT HALTEN") {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     repeat(3) { col ->
                         val i = row * 3 + col
-                        val p = springy(seg(t, 0.55f + 0.035f * i, 0.74f + 0.035f * i))
+                        val p = springy(seg(t, o0 + 0.13f + 0.035f * i, o0 + 0.32f + 0.035f * i))
                         Box(
                             Modifier.size(38.dp)
                                 .graphicsLayer { scaleX = p; scaleY = p }
@@ -294,14 +308,15 @@ private fun DemoPanel(t: Float) = Phone(t, "GEDRÜCKT HALTEN") {
         }
     }
     val hold = seg(t, 0.12f, 0.42f)
-    if (t in 0.1f..0.46f) Canvas(Modifier.offset((130f - 30f).dp, (29f - 30f).dp).size(60.dp)) {
+    if (hold && t in 0.1f..0.46f) Canvas(Modifier.offset((130f - 30f).dp, (29f - 30f).dp).size(60.dp)) {
         drawArc(
             Color.White.copy(alpha = 0.85f), -90f, 360f * hold, false,
             topLeft = Offset(2.dp.toPx(), 2.dp.toPx()), size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
             style = Stroke(3.5.dp.toPx()),
         )
     }
-    Finger(130f, 29f, if (t in 0.1f..0.44f) 1f else 0f, visible(t, 0.06f, 0.48f))
+    if (hold) Finger(130f, 29f, if (t in 0.1f..0.44f) 1f else 0f, visible(t, 0.06f, 0.48f))
+    else Finger(130f, 29f, pulse(t, 0.14f, 0.2f, 0.27f), visible(t, 0.08f, 0.34f))
 }
 
 @Composable
@@ -360,6 +375,84 @@ private fun DemoDone(t: Float) = Phone(t) {
     }
 }
 
+// ------------------------------------------------------------------ Einstellungsseiten
+
+@Composable
+private fun TutToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onChange(!on) }.padding(horizontal = 6.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Fg, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(14.dp))
+        val k by animateFloatAsState(if (on) 1f else 0f, tween(240, easing = FastOutSlowInEasing), label = "tk")
+        Box(Modifier.size(48.dp, 28.dp).clip(RoundedCornerShape(50)).background(lerp(Color(0xFF2A2A30), NothingRed, k)).padding(3.dp)) {
+            Box(Modifier.size(22.dp).graphicsLayer { translationX = k * 20.dp.toPx() }.clip(CircleShape).background(Color.White))
+        }
+    }
+}
+
+@Composable
+private fun TutChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEachIndexed { i, n ->
+            val on = i == selected
+            Text(
+                n, color = if (on) IslandTheme.onAccent else Fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) NothingRed else Color.Transparent)
+                    .border(1.dp, if (on) NothingRed else Color(0xFF3A3A40), RoundedCornerShape(50))
+                    .clickable { onSelect(i) }.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(content: @Composable (IslandSettings, ((IslandSettings) -> IslandSettings) -> Unit) -> Unit) {
+    val ctx = LocalContext.current
+    val s by IslandBus.settings.collectAsState()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
+        content(s) { f -> IslandBus.updateSettings(ctx, f) }
+    }
+}
+
+@Composable
+private fun NotifSettings() = SettingsPage { s, edit ->
+    TutToggle("Meldungen stapeln (Wischen entfernt die oberste Karte)", s.multiNotif) { c -> edit { it.copy(multiNotif = c) } }
+    TutToggle("Drehender Punktkreis um das Symbol", s.dotRing) { c -> edit { it.copy(dotRing = c) } }
+    TutToggle("Bilder und Sticker anzeigen (z. B. WhatsApp)", s.showPictures) { c -> edit { it.copy(showPictures = c) } }
+    TutToggle("Bestätigungscodes erkennen (Tippen kopiert)", s.otpCodes) { c -> edit { it.copy(otpCodes = c) } }
+}
+
+@Composable
+private fun MusicSettings() = SettingsPage { s, edit ->
+    TutToggle("Wischen links/rechts wechselt den Song", s.swipeSkip) { c -> edit { it.copy(swipeSkip = c) } }
+    TutToggle("Equalizer-Balken bei laufender Musik", s.equalizer) { c -> edit { it.copy(equalizer = c) } }
+    Spacer(Modifier.height(8.dp))
+    Text("Pausierte Musik ausblenden nach", color = TextGray, fontSize = 12.sp)
+    val opts = listOf(0, 1, 2, 5, 10, 30)
+    TutChips(listOf("NIE", "1 MIN", "2 MIN", "5 MIN", "10 MIN", "30 MIN"), opts.indexOf(s.musicHideMin)) { i -> edit { it.copy(musicHideMin = opts[i]) } }
+}
+
+@Composable
+private fun GestureSettings() = SettingsPage { s, edit ->
+    TutToggle("Schnellpanel (Tippen auf die leere Pille, Halten sonst)", s.quickPanel) { c -> edit { it.copy(quickPanel = c) } }
+    Spacer(Modifier.height(8.dp))
+    Text("Doppeltippen auf die Pille", color = TextGray, fontSize = 12.sp)
+    TutChips(listOf("AUS", "PANEL ÖFFNEN"), when (s.doubleTapAction) { "" -> 0; "panel" -> 1; else -> -1 }) { i ->
+        edit { it.copy(doubleTapAction = if (i == 1) "panel" else "") }
+    }
+    Text("Weitere Aktionen (Taschenlampe, Song erkennen …) findest du unter Funktion → Doppelt tippen.", color = Color(0xFF6A6A72), fontSize = 12.sp, lineHeight = 17.sp)
+}
+
+@Composable
+private fun PillSettings() = SettingsPage { s, edit ->
+    TutToggle("Kleine Pille auch im Ruhezustand zeigen", s.idleVisible) { c -> edit { it.copy(idleVisible = c) } }
+    TutToggle("Leuchten um die Pille", s.glow) { c -> edit { it.copy(glow = c) } }
+    TutToggle("Im Vollbild ausblenden (Videos, Spiele)", s.hideFullscreen) { c -> edit { it.copy(hideFullscreen = c) } }
+    TutToggle("Im Querformat ausblenden", s.hideLandscape) { c -> edit { it.copy(hideLandscape = c) } }
+}
+
 // ------------------------------------------------------------------ Gerüst
 
 private val STEPS = listOf(
@@ -368,25 +461,33 @@ private val STEPS = listOf(
     TutorialStep("Wegwischen", "Wisch eine große Meldung zur Seite, dann verschwindet sie.") { DemoSwipe(it) },
     TutorialStep("Stapel", "Mehrere Meldungen liegen übereinander. Wisch die oberste weg, die nächste rückt mit Schwung nach.") { DemoStack(it) },
     TutorialStep("Musik", "Zieh die Pille nach links oder rechts, um den Song zu wechseln. In der großen Ansicht zeigt die Taste TEXT den Songtext.") { DemoMusic(it) },
-    TutorialStep("Schnellpanel", "Halte die kleine Pille gedrückt. Dann erscheinen Taschenlampe, Song erkennen und weitere Kacheln.") { DemoPanel(it) },
+    TutorialStep("Schnellpanel", "Zeigt die kleine Pille gerade nichts an (nur Punkte), öffnet schon ein einfaches Tippen das Schnellpanel mit Taschenlampe, Song erkennen und mehr.", demo = { DemoPanel(it, false) }),
+    TutorialStep("Schnellpanel halten", "Zeigt die Pille etwas an, zum Beispiel Musik oder eine Meldung, halte sie gedrückt. Dann geht das Schnellpanel auf.", demo = { DemoPanel(it, true) }),
     TutorialStep("Doppeltippen", "Tippe zweimal schnell auf die Pille, um eine Aktion auszulösen. Welche, stellst du unter Funktion ein.") { DemoDoubleTap(it) },
     TutorialStep("Verbindungen", "Zeig deinen 3D-Druck, Smart-Home-Geräte und erkannte Songs. Einrichten kannst du das unter Funktion → Verbindungen.") { DemoPrinter(it) },
-    TutorialStep("Bereit", "Das war's. Du findest dieses Tutorial jederzeit auf der Startseite.") { DemoDone(it) },
+    TutorialStep("Meldungen einrichten", "Stell die wichtigsten Dinge für Meldungen ein. Alles lässt sich später in den Einstellungen ändern.", settings = { NotifSettings() }),
+    TutorialStep("Musik einrichten", "So verhält sich die Pille bei Musik.", settings = { MusicSettings() }),
+    TutorialStep("Gesten einrichten", "Wie du die Pille bedienst.", settings = { GestureSettings() }),
+    TutorialStep("Pille einrichten", "Wann die Pille sichtbar ist.", settings = { PillSettings() }),
+    TutorialStep("Bereit", "Das war's. Alle Einstellungen findest du in den Tabs der App, das Tutorial jederzeit auf der Startseite.", demo = { DemoDone(it) }),
 )
 
 @Composable
 private fun StepContent(step: TutorialStep) {
     val inf = rememberInfiniteTransition(label = "tut")
     val t by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(5600, easing = LinearEasing), RepeatMode.Restart), label = "t")
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        step.demo(t)
-        Spacer(Modifier.height(26.dp))
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (step.settings != null) {
+            Spacer(Modifier.height(4.dp))
+        } else step.demo(t)
+        Spacer(Modifier.height(if (step.settings != null) 6.dp else 26.dp))
         Text(step.title.uppercase(), color = Fg, fontFamily = FontFamily.Monospace, fontSize = 20.sp, letterSpacing = 3.sp)
         Spacer(Modifier.height(10.dp))
         Text(
             step.body, color = Color(0xFFA0A0A8), fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 32.dp),
         )
+        step.settings?.let { Spacer(Modifier.height(14.dp)); it() }
     }
 }
 
@@ -407,6 +508,7 @@ fun TutorialDialog(onClose: () -> Unit) {
     }
     LaunchedEffect(step, paused) {
         if (snapped != step) { prog.snapTo(0f); snapped = step }
+        if (STEPS[step].settings != null) { prog.snapTo(1f); return@LaunchedEffect }
         if (!paused) {
             val rest = ((1f - prog.value) * stepMs(STEPS[step])).toInt().coerceAtLeast(1)
             prog.animateTo(1f, tween(rest, easing = LinearEasing))
@@ -454,11 +556,11 @@ fun TutorialDialog(onClose: () -> Unit) {
                     ) { s -> StepContent(STEPS[s]) }
                 }
                 Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
-                    if (step == last) {
+                    if (step == last || STEPS[step].settings != null) {
                         Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(NothingRed).clickable(onClick = onClose)
+                            Modifier.clip(RoundedCornerShape(50)).background(NothingRed).clickable { if (step == last) onClose() else go(step + 1) }
                                 .padding(horizontal = 36.dp, vertical = 14.dp),
-                        ) { Text("LOS GEHT'S", color = IslandTheme.onAccent, fontFamily = FontFamily.Monospace, fontSize = 14.sp, letterSpacing = 2.sp) }
+                        ) { Text(if (step == last) "LOS GEHT'S" else "WEITER", color = IslandTheme.onAccent, fontFamily = FontFamily.Monospace, fontSize = 14.sp, letterSpacing = 2.sp) }
                     } else Text(
                         "Tippen: weiter  ·  links tippen: zurück  ·  halten: Pause",
                         color = Color(0xFF5E5E66), fontSize = 11.sp, fontFamily = FontFamily.Monospace,
