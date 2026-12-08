@@ -307,10 +307,10 @@ private fun DemoPanel(t: Float, hold: Boolean) = Phone(t, if (hold) "GEDRÜCKT H
             }
         }
     }
-    val hold = seg(t, 0.12f, 0.42f)
+    val ring = seg(t, 0.12f, 0.42f)
     if (hold && t in 0.1f..0.46f) Canvas(Modifier.offset((130f - 30f).dp, (29f - 30f).dp).size(60.dp)) {
         drawArc(
-            Color.White.copy(alpha = 0.85f), -90f, 360f * hold, false,
+            Color.White.copy(alpha = 0.85f), -90f, 360f * ring, false,
             topLeft = Offset(2.dp.toPx(), 2.dp.toPx()), size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
             style = Stroke(3.5.dp.toPx()),
         )
