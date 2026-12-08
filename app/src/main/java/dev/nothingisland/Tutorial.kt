@@ -375,84 +375,6 @@ private fun DemoDone(t: Float) = Phone(t) {
     }
 }
 
-// ------------------------------------------------------------------ Einstellungsseiten
-
-@Composable
-private fun TutToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onChange(!on) }.padding(horizontal = 6.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = Fg, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(14.dp))
-        val k by animateFloatAsState(if (on) 1f else 0f, tween(240, easing = FastOutSlowInEasing), label = "tk")
-        Box(Modifier.size(48.dp, 28.dp).clip(RoundedCornerShape(50)).background(lerp(Color(0xFF2A2A30), NothingRed, k)).padding(3.dp)) {
-            Box(Modifier.size(22.dp).graphicsLayer { translationX = k * 20.dp.toPx() }.clip(CircleShape).background(Color.White))
-        }
-    }
-}
-
-@Composable
-private fun TutChips(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEachIndexed { i, n ->
-            val on = i == selected
-            Text(
-                n, color = if (on) IslandTheme.onAccent else Fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) NothingRed else Color.Transparent)
-                    .border(1.dp, if (on) NothingRed else Color(0xFF3A3A40), RoundedCornerShape(50))
-                    .clickable { onSelect(i) }.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsPage(content: @Composable (IslandSettings, ((IslandSettings) -> IslandSettings) -> Unit) -> Unit) {
-    val ctx = LocalContext.current
-    val s by IslandBus.settings.collectAsState()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
-        content(s) { f -> IslandBus.updateSettings(ctx, f) }
-    }
-}
-
-@Composable
-private fun NotifSettings() = SettingsPage { s, edit ->
-    TutToggle("Meldungen stapeln (Wischen entfernt die oberste Karte)", s.multiNotif) { c -> edit { it.copy(multiNotif = c) } }
-    TutToggle("Drehender Punktkreis um das Symbol", s.dotRing) { c -> edit { it.copy(dotRing = c) } }
-    TutToggle("Bilder und Sticker anzeigen (z. B. WhatsApp)", s.showPictures) { c -> edit { it.copy(showPictures = c) } }
-    TutToggle("Bestätigungscodes erkennen (Tippen kopiert)", s.otpCodes) { c -> edit { it.copy(otpCodes = c) } }
-}
-
-@Composable
-private fun MusicSettings() = SettingsPage { s, edit ->
-    TutToggle("Wischen links/rechts wechselt den Song", s.swipeSkip) { c -> edit { it.copy(swipeSkip = c) } }
-    TutToggle("Equalizer-Balken bei laufender Musik", s.equalizer) { c -> edit { it.copy(equalizer = c) } }
-    Spacer(Modifier.height(8.dp))
-    Text("Pausierte Musik ausblenden nach", color = TextGray, fontSize = 12.sp)
-    val opts = listOf(0, 1, 2, 5, 10, 30)
-    TutChips(listOf("NIE", "1 MIN", "2 MIN", "5 MIN", "10 MIN", "30 MIN"), opts.indexOf(s.musicHideMin)) { i -> edit { it.copy(musicHideMin = opts[i]) } }
-}
-
-@Composable
-private fun GestureSettings() = SettingsPage { s, edit ->
-    TutToggle("Schnellpanel (Tippen auf die leere Pille, Halten sonst)", s.quickPanel) { c -> edit { it.copy(quickPanel = c) } }
-    Spacer(Modifier.height(8.dp))
-    Text("Doppeltippen auf die Pille", color = TextGray, fontSize = 12.sp)
-    TutChips(listOf("AUS", "PANEL ÖFFNEN"), when (s.doubleTapAction) { "" -> 0; "panel" -> 1; else -> -1 }) { i ->
-        edit { it.copy(doubleTapAction = if (i == 1) "panel" else "") }
-    }
-    Text("Weitere Aktionen (Taschenlampe, Song erkennen …) findest du unter Funktion → Doppelt tippen.", color = Color(0xFF6A6A72), fontSize = 12.sp, lineHeight = 17.sp)
-}
-
-@Composable
-private fun PillSettings() = SettingsPage { s, edit ->
-    TutToggle("Kleine Pille auch im Ruhezustand zeigen", s.idleVisible) { c -> edit { it.copy(idleVisible = c) } }
-    TutToggle("Leuchten um die Pille", s.glow) { c -> edit { it.copy(glow = c) } }
-    TutToggle("Im Vollbild ausblenden (Videos, Spiele)", s.hideFullscreen) { c -> edit { it.copy(hideFullscreen = c) } }
-    TutToggle("Im Querformat ausblenden", s.hideLandscape) { c -> edit { it.copy(hideLandscape = c) } }
-}
-
 // ------------------------------------------------------------------ Gerüst
 
 private val STEPS = listOf(
@@ -465,11 +387,7 @@ private val STEPS = listOf(
     TutorialStep("Schnellpanel halten", "Zeigt die Pille etwas an, zum Beispiel Musik oder eine Meldung, halte sie gedrückt. Dann geht das Schnellpanel auf.", demo = { DemoPanel(it, true) }),
     TutorialStep("Doppeltippen", "Tippe zweimal schnell auf die Pille, um eine Aktion auszulösen. Welche, stellst du unter Funktion ein.") { DemoDoubleTap(it) },
     TutorialStep("Verbindungen", "Zeig deinen 3D-Druck, Smart-Home-Geräte und erkannte Songs. Einrichten kannst du das unter Funktion → Verbindungen.") { DemoPrinter(it) },
-    TutorialStep("Meldungen einrichten", "Stell die wichtigsten Dinge für Meldungen ein. Alles lässt sich später in den Einstellungen ändern.", settings = { NotifSettings() }),
-    TutorialStep("Musik einrichten", "So verhält sich die Pille bei Musik.", settings = { MusicSettings() }),
-    TutorialStep("Gesten einrichten", "Wie du die Pille bedienst.", settings = { GestureSettings() }),
-    TutorialStep("Pille einrichten", "Wann die Pille sichtbar ist.", settings = { PillSettings() }),
-    TutorialStep("Bereit", "Das war's. Alle Einstellungen findest du in den Tabs der App, das Tutorial jederzeit auf der Startseite.", demo = { DemoDone(it) }),
+    TutorialStep("Bereit", "Das war's. Du findest dieses Tutorial jederzeit auf der Startseite.", demo = { DemoDone(it) }),
 )
 
 @Composable
