@@ -610,8 +610,12 @@ private fun coverColor(bmp: androidx.compose.ui.graphics.ImageBitmap): Color? = 
     var sat = 0.0
     var val_ = 0.0
     var wsum = 0.0
+    var satPlain = 0.0
+    var valPlain = 0.0
     for (c in px) {
         android.graphics.Color.colorToHSV(c, hsv)
+        satPlain += hsv[1]
+        valPlain += hsv[2]
         val w = hsv[1].toDouble() * hsv[2].toDouble() + 0.02
         // Farbton als Kreis mitteln, damit Rot (0°/360°) nicht zu Grün wird
         val a = Math.toRadians(hsv[0].toDouble())
@@ -622,9 +626,17 @@ private fun coverColor(bmp: androidx.compose.ui.graphics.ImageBitmap): Color? = 
         wsum += w
     }
     if (wsum <= 0.0) return@runCatching null
+    // Schwarz-weiße Cover: neutrales Grau statt eines erzwungenen Farbtons
+    val sMean = (satPlain / px.size).toFloat()
+    val vMean = (valPlain / px.size).toFloat()
+    if (sMean < 0.14f) {
+        val g = (0.6f + 0.35f * vMean).coerceIn(0.65f, 0.95f)
+        return@runCatching Color(g, g, g)
+    }
     var hue = Math.toDegrees(kotlin.math.atan2(y, x)).toFloat()
     if (hue < 0f) hue += 360f
-    val s = ((sat / wsum).toFloat() * 1.25f).coerceIn(0.45f, 1f)
+    val sLo = (((sMean - 0.14f) / 0.16f).coerceIn(0f, 1f)) * 0.45f
+    val s = ((sat / wsum).toFloat() * 1.25f).coerceIn(sLo, 1f)
     val v = ((val_ / wsum).toFloat() * 1.2f).coerceIn(0.8f, 1f)
     Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, s, v)))
 }.getOrNull()
