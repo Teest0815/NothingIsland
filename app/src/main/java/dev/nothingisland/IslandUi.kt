@@ -698,7 +698,7 @@ internal fun IslandHostBody() {
     val mediaEv = ongoing.firstOrNull { it.kind == Kind.MEDIA && it.playing }
     val msgEv = if (mode == Mode.MESSAGE) lingering else null
     // Nur bei der kleinen Island (Ruhe, laufende Aktivität, Meldungs-Pille), nie bei großen Ansichten.
-    val glowSpec: GlowSpec? = if (!s.glow || lowPowerNow || (mode != Mode.IDLE && mode != Mode.COMPACT && mode != Mode.MESSAGE)) null else when {
+    val glowSpec: GlowSpec? = if (!s.glow || (lowPowerNow && !s.lpGlow) || (mode != Mode.IDLE && mode != Mode.COMPACT && mode != Mode.MESSAGE)) null else when {
         msgEv != null && msgEv.app == "AKKU" && msgEv.kind == Kind.OTHER ->
             if (s.glowBattery) GlowSpec(Color(0xFFFF3B30), msgEv.id, true, 1300, 0.35f, 1f) else null
         msgEv != null && msgEv.kind == Kind.OTHER ->

@@ -160,6 +160,11 @@ data class IslandSettings(
     val mediaGlow: Int = 0,
     /** Leuchten reagiert auf die Musik (Audio-Pegel, braucht Mikrofon-Berechtigung). */
     val mediaGlowSync: Boolean = false,
+    /** Auch im Energiesparmodus weiter animieren: Musik-Welle, Equalizer, Leuchten um die Pille, LIVE-Punkt. */
+    val lpWave: Boolean = false,
+    val lpEq: Boolean = false,
+    val lpGlow: Boolean = false,
+    val lpPulse: Boolean = false,
     /** Drehender Punktkreis um Symbole bei Meldungen und Aktivitäten. */
     val dotRing: Boolean = true,
     /** Pausierte Musik nach so vielen Minuten ausblenden (0 = nie). */
@@ -683,6 +688,10 @@ object IslandBus {
             equalizer = p.getBoolean("equalizer", d.equalizer),
             mediaGlow = p.getInt("mediaGlow", d.mediaGlow).coerceIn(0, 2),
             mediaGlowSync = p.getBoolean("mediaGlowSync", d.mediaGlowSync),
+            lpWave = p.getBoolean("lpWave", d.lpWave),
+            lpEq = p.getBoolean("lpEq", d.lpEq),
+            lpGlow = p.getBoolean("lpGlow", d.lpGlow),
+            lpPulse = p.getBoolean("lpPulse", d.lpPulse),
             dotRing = p.getBoolean("dotRing", d.dotRing),
             musicHideMin = p.getInt("musicHideMin", d.musicHideMin).coerceIn(0, 120),
             suppressPopups = p.getBoolean("suppressPopups", d.suppressPopups),
@@ -785,6 +794,10 @@ object IslandBus {
             .putBoolean("equalizer", s.equalizer)
             .putInt("mediaGlow", s.mediaGlow)
             .putBoolean("mediaGlowSync", s.mediaGlowSync)
+            .putBoolean("lpWave", s.lpWave)
+            .putBoolean("lpEq", s.lpEq)
+            .putBoolean("lpGlow", s.lpGlow)
+            .putBoolean("lpPulse", s.lpPulse)
             .putBoolean("dotRing", s.dotRing)
             .putInt("musicHideMin", s.musicHideMin)
             .putBoolean("suppressPopups", s.suppressPopups)

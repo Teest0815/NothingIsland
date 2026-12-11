@@ -758,6 +758,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        FoldCard("ENERGIESPAR-MODUS", false, s.lpWave || s.lpEq || s.lpGlow || s.lpPulse) {
+            Text(
+                "Im Energiesparmodus des Handys stehen Animationen still, um Akku zu sparen. Hier kannst du einzelne weiter laufen lassen. Das braucht etwas mehr Akku.",
+                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+            )
+            ToggleRow("Musik-Welle unten in der großen Bubble", s.lpWave) { c -> edit { it.copy(lpWave = c) } }
+            ToggleRow("Equalizer-Balken bei Musik", s.lpEq) { c -> edit { it.copy(lpEq = c) } }
+            ToggleRow("Leuchten um die Pille", s.lpGlow) { c -> edit { it.copy(lpGlow = c) } }
+            ToggleRow("Pulsierender LIVE-Punkt", s.lpPulse) { c -> edit { it.copy(lpPulse = c) } }
+        }
+
         FoldCard("TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)", false) {
             Text(
                 "Während einer Aufzeichnung zeigt die kleine Pille links die Zeit und rechts diesen Wert. Er wird aus der Benachrichtigung der App gelesen, die Anzeige hängt also davon ab, was die App dort mitteilt. Fehlt der Wert, zeigt die Pille den ersten vorhandenen.",

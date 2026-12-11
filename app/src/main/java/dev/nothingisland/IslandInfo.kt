@@ -107,7 +107,8 @@ internal fun TurnArrow(turn: Turn, size: Dp, color: Color = Fg) {
 @Composable
 internal fun Equalizer(playing: Boolean, sc: Float) {
     val lp by IslandBus.lowPower.collectAsState()
-    if (lp) {
+    val keepEq = IslandBus.settings.collectAsState().value.lpEq
+    if (lp && !keepEq) {
         // Sparmodus: stehende Balken statt Dauer-Animation.
         val hs = floatArrayOf(0.55f, 0.95f, 0.4f, 0.75f)
         Row(
@@ -160,7 +161,8 @@ internal fun Equalizer(playing: Boolean, sc: Float) {
 @Composable
 internal fun LivePulse(sc: Float) {
     val lp by IslandBus.lowPower.collectAsState()
-    if (lp) {
+    val keepPulse = IslandBus.settings.collectAsState().value.lpPulse
+    if (lp && !keepPulse) {
         Box(Modifier.size((5f * sc).dp).clip(CircleShape).background(NothingRed))
         return
     }

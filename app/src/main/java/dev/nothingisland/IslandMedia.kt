@@ -2,7 +2,6 @@ package dev.nothingisland
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -234,22 +233,34 @@ internal fun MediaExpanded(
     val glowColor by animateColorAsState(glowTarget, tween(900, easing = FastOutSlowInEasing), label = "mglow")
     val glowOn by animateFloatAsState(if (glowMode == 2) 0f else if (e.playing) 1f else 0.55f, tween(600), label = "mglowA")
     val glowSync = IslandBus.settings.collectAsState().value.mediaGlowSync
-    val glowAnim = e.playing && screenOnM && !lowM && glowMode != 2
+    val glowAnim = e.playing && screenOnM && (!lowM || IslandBus.settings.collectAsState().value.lpWave) && glowMode != 2
     val glowCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     androidx.compose.runtime.DisposableEffect(glowSync && glowAnim) {
         if (glowSync && glowAnim) AudioLevel.start(glowCtx)
         onDispose { AudioLevel.stop() }
     }
-    val glowT = rememberInfiniteTransition(label = "mglowT")
-    val glowPhase by glowT.animateFloat(0f, (2f * Math.PI).toFloat(), infiniteRepeatable(tween(6500, easing = LinearEasing)), label = "mglowP")
+    // Wellenphase: läuft nur bei Musik und bremst beim Pausieren weich ab, startet beim Weiterspielen weich (kein Sprung).
+    val waveSpeed = remember { Animatable(0f) }
+    val wavePhase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(glowAnim) {
+        launch { waveSpeed.animateTo(if (glowAnim) 1f else 0f, tween(900, easing = FastOutSlowInEasing)) }
+        var last = 0L
+        while (glowAnim || waveSpeed.value > 0.01f) {
+            androidx.compose.runtime.withFrameNanos { now ->
+                if (last != 0L) wavePhase.floatValue += (now - last) / 1e9f * (2f * Math.PI.toFloat() / 6.5f) * waveSpeed.value
+                last = now
+            }
+        }
+    }
     Column(
         modifier = modifier
             .drawBehind {
                 if (glowOn <= 0.01f) return@drawBehind
-                val ph = if (glowAnim) glowPhase else 0f
+                val ph = wavePhase.floatValue
+                val sp = waveSpeed.value
                 // Stärke: mit der Musik (Pegel) oder ruhig atmend
                 val lvl = if (glowSync && glowAnim) AudioLevel.level else 0f
-                val power = if (glowSync && glowAnim) 0.5f + 0.75f * lvl else if (glowAnim) 0.8f + 0.2f * kotlin.math.sin(ph) else 0.85f
+                val power = if (glowSync && glowAnim) 0.5f + 0.75f * lvl else 0.82f + 0.18f * kotlin.math.sin(ph) * sp
                 val c = glowColor
                 val w = size.width
                 val h = size.height
@@ -258,26 +269,44 @@ internal fun MediaExpanded(
                 drawRect(
                     Brush.verticalGradient(0.78f to Color.Transparent, 1f to c.copy(alpha = (0.5f * a).coerceAtMost(1f))),
                 )
-                // Wellen: drei übereinanderliegende Flächen, deren Oberkante in Wellen läuft und nach oben ausblendet
-                val amp = h * (0.07f + 0.07f * lvl)
+                // Wellen: vier Schichten, in der Mitte höher als an den Rändern; weiche Verläufe, damit die Schichten ineinander übergehen
+                val amp = h * (0.06f + 0.06f * lvl) * (0.5f + 0.5f * sp)
                 val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
+                val twoPi = 2f * Math.PI.toFloat()
                 fun wave(base: Float, ampl: Float, cycles: Float, phase: Float, col: Color, alpha: Float) {
-                    val top = h - base - ampl
-                    val path = androidx.compose.ui.graphics.Path()
-                    val n = 36
-                    path.moveTo(0f, h)
+                    val n = 40
+                    val ys = FloatArray(n + 1)
+                    var top = h
                     for (i in 0..n) {
-                        val x = w * i / n
-                        val y = h - base - ampl * kotlin.math.sin(2f * Math.PI.toFloat() * cycles * i / n + phase)
-                        path.lineTo(x, y)
+                        val u = i.toFloat() / n
+                        val s = kotlin.math.sin(Math.PI.toFloat() * u)
+                        val bell = s * s
+                        val y = h - base * (0.45f + 0.9f * bell) - ampl * (0.5f + 0.8f * bell) * kotlin.math.sin(twoPi * cycles * u + phase)
+                        ys[i] = y
+                        if (y < top) top = y
                     }
+                    val path = androidx.compose.ui.graphics.Path()
+                    path.moveTo(0f, h)
+                    for (i in 0..n) path.lineTo(w * i / n, ys[i])
                     path.lineTo(w, h)
                     path.close()
-                    drawPath(path, Brush.verticalGradient(0f to Color.Transparent, 1f to col.copy(alpha = (alpha * a).coerceAtMost(1f)), startY = top - ampl, endY = h))
+                    val col0 = col.copy(alpha = 0f)
+                    drawPath(
+                        path,
+                        Brush.verticalGradient(
+                            0f to col0,
+                            0.35f to col.copy(alpha = (0.16f * alpha * a).coerceAtMost(1f)),
+                            0.7f to col.copy(alpha = (0.5f * alpha * a).coerceAtMost(1f)),
+                            1f to col.copy(alpha = (alpha * a).coerceAtMost(1f)),
+                            startY = top - 8f,
+                            endY = h,
+                        ),
+                    )
                 }
-                wave(h * 0.20f, amp * 1.0f, 1f, ph + 2f, c, 0.55f)
-                wave(h * 0.15f, amp * 0.8f, 2f, -ph * 2f + 1f, c2c, 0.45f)
-                wave(h * 0.10f, amp * 0.6f, 1f, ph, c, 0.6f)
+                wave(h * 0.22f, amp * 1.0f, 1f, ph + 2f, c, 0.7f)
+                wave(h * 0.17f, amp * 0.85f, 2f, -ph * 2f + 1f, c2c, 0.55f)
+                wave(h * 0.12f, amp * 0.7f, 1f, ph, c, 0.6f)
+                wave(h * 0.07f, amp * 0.5f, 3f, -ph * 3f, c2c, 0.45f)
             }
             .padding(horizontal = (18f * sc).dp, vertical = (12f * sc).dp),
         verticalArrangement = Arrangement.SpaceBetween,
