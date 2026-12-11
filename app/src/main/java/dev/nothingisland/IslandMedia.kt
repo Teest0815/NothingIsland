@@ -242,7 +242,7 @@ internal fun MediaExpanded(
     val glowColor = glowColorA.value
     val intro = remember { Animatable(0f) }
     LaunchedEffect(glowReady) {
-        if (glowReady) { kotlinx.coroutines.delay(280); intro.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) }
+        if (glowReady) { kotlinx.coroutines.delay(40); intro.animateTo(1f, tween(1000, easing = FastOutSlowInEasing)) }
     }
     val glowOn by animateFloatAsState(if (glowMode == 2) 0f else if (e.playing) 1f else 0.55f, tween(600), label = "mglowA")
     val glowSync = IslandBus.settings.collectAsState().value.mediaGlowSync
@@ -284,8 +284,9 @@ internal fun MediaExpanded(
                     Brush.verticalGradient(0.78f to Color.Transparent, 1f to c.copy(alpha = (0.5f * a).coerceAtMost(1f))),
                 )
                 // Wellen: vier Schichten, in der Mitte höher als an den Rändern; weiche Verläufe, damit die Schichten ineinander übergehen
-                val amp = h * (0.12f + 0.08f * lvl) * (0.5f + 0.5f * sp) * (0.25f + 0.75f * iv)
-                val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
+                val amp = h * (0.12f + 0.08f * lvl) * (0.15f + 0.85f * sp) * (0.25f + 0.75f * iv)
+                val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.08f)
+                val flat = 0.55f + 0.45f * sp
                 val twoPi = 2f * Math.PI.toFloat()
                 fun wave(base: Float, ampl: Float, cycles: Float, phase: Float, col: Color, alpha: Float) {
                     val n = 40
@@ -295,7 +296,7 @@ internal fun MediaExpanded(
                         val u = i.toFloat() / n
                         val s = kotlin.math.sin(Math.PI.toFloat() * u)
                         val bell = s * s
-                        val y = h - base * (0.55f + 1.4f * bell) - ampl * (0.5f + 1.2f * bell) * kotlin.math.sin(twoPi * cycles * u + phase)
+                        val y = h - base * flat * (0.55f + 1.4f * bell) - ampl * (0.5f + 1.2f * bell) * kotlin.math.sin(twoPi * cycles * u + phase)
                         ys[i] = y
                         if (y < top) top = y
                     }
@@ -309,18 +310,18 @@ internal fun MediaExpanded(
                         path,
                         Brush.verticalGradient(
                             0f to col0,
-                            0.35f to col.copy(alpha = (0.16f * alpha * a).coerceAtMost(1f)),
-                            0.7f to col.copy(alpha = (0.5f * alpha * a).coerceAtMost(1f)),
+                            0.3f to col.copy(alpha = (0.1f * alpha * a).coerceAtMost(1f)),
+                            0.65f to col.copy(alpha = (0.45f * alpha * a).coerceAtMost(1f)),
                             1f to col.copy(alpha = (alpha * a).coerceAtMost(1f)),
                             startY = top - 8f,
                             endY = h,
                         ),
                     )
                 }
-                wave(h * 0.22f, amp * 1.0f, 1f, ph + 2f, c, 0.7f)
-                wave(h * 0.17f, amp * 0.85f, 2f, -ph * 2f + 1f, c2c, 0.55f)
-                wave(h * 0.12f, amp * 0.7f, 1f, ph, c, 0.6f)
-                wave(h * 0.07f, amp * 0.5f, 3f, -ph * 3f, c2c, 0.45f)
+                wave(h * 0.22f, amp * 1.0f, 1f, ph + 2f, c, 0.42f)
+                wave(h * 0.17f, amp * 0.85f, 2f, -ph * 2f + 1f, c2c, 0.36f)
+                wave(h * 0.12f, amp * 0.7f, 1f, ph, c, 0.38f)
+                wave(h * 0.07f, amp * 0.5f, 3f, -ph * 3f, c2c, 0.3f)
             }
             .padding(horizontal = (18f * sc).dp, vertical = (12f * sc).dp),
         verticalArrangement = Arrangement.SpaceBetween,
