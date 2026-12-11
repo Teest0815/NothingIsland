@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -233,7 +234,13 @@ internal fun MediaExpanded(
     val glowTarget = if (glowMode == 0) (coverCol ?: accent) else accent
     val glowColor by animateColorAsState(glowTarget, tween(900, easing = FastOutSlowInEasing), label = "mglow")
     val glowOn by animateFloatAsState(if (glowMode == 2) 0f else if (e.playing) 1f else 0.55f, tween(600), label = "mglowA")
+    val glowSync = IslandBus.settings.collectAsState().value.mediaGlowSync
     val glowAnim = e.playing && screenOnM && !lowM && glowMode != 2
+    val glowCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    androidx.compose.runtime.DisposableEffect(glowSync && glowAnim) {
+        if (glowSync && glowAnim) AudioLevel.start(glowCtx)
+        onDispose { AudioLevel.stop() }
+    }
     val glowT = rememberInfiniteTransition(label = "mglowT")
     val glowPhase by glowT.animateFloat(0f, (2f * Math.PI).toFloat(), infiniteRepeatable(tween(6500, easing = LinearEasing)), label = "mglowP")
     Column(
@@ -241,21 +248,29 @@ internal fun MediaExpanded(
             .drawBehind {
                 if (glowOn <= 0.01f) return@drawBehind
                 val ph = if (glowAnim) glowPhase else 0f
-                val breathe = if (glowAnim) 0.8f + 0.2f * kotlin.math.sin(ph * 1.0f) else 0.85f
+                // Stärke: mit der Musik (Pegel) oder ruhig atmend
+                val lvl = if (glowSync && glowAnim) AudioLevel.level else 0f
+                val power = if (glowSync && glowAnim) 0.5f + 0.75f * lvl else if (glowAnim) 0.8f + 0.2f * kotlin.math.sin(ph) else 0.85f
                 val c = glowColor
                 val w = size.width
                 val h = size.height
-                // Band am unteren Rand
+                val a = glowOn * power
+                // Band über die ganze Breite bis in die Ecken (kein dunkler Rand), nur im unteren Fünftel
                 drawRect(
-                    Brush.verticalGradient(0.5f to Color.Transparent, 1f to c.copy(alpha = 0.34f * glowOn * breathe)),
+                    Brush.verticalGradient(0.78f to Color.Transparent, 1f to c.copy(alpha = (0.5f * a).coerceAtMost(1f))),
                 )
-                // zwei weiche Lichtflecken, die gegenläufig wandern
-                val r = w * 0.62f
-                val c1 = Offset(w * (0.5f + 0.28f * kotlin.math.sin(ph)), h * 1.04f)
-                val c2 = Offset(w * (0.5f - 0.3f * kotlin.math.sin(ph * 0.8f + 1.2f)), h * 1.08f)
-                drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.62f * glowOn * breathe), Color.Transparent), c1, r), r, c1)
-                val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.28f)
-                drawCircle(Brush.radialGradient(listOf(c2c.copy(alpha = 0.42f * glowOn * breathe), Color.Transparent), c2, r * 0.8f), r * 0.8f, c2)
+                // zwei flache, weiche Lichtflecken, die gegenläufig wandern
+                val rise = h * (0.30f + 0.12f * lvl)
+                val r = w * 0.7f
+                val c1 = Offset(w * (0.5f + 0.3f * kotlin.math.sin(ph)), h)
+                val c2 = Offset(w * (0.5f - 0.32f * kotlin.math.sin(ph * 0.8f + 1.2f)), h)
+                val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
+                withTransform({ scale(1f, rise / r, pivot = c1) }) {
+                    drawCircle(Brush.radialGradient(listOf(c.copy(alpha = (0.75f * a).coerceAtMost(1f)), Color.Transparent), c1, r), r, c1)
+                }
+                withTransform({ scale(1f, rise * 0.8f / (r * 0.85f), pivot = c2) }) {
+                    drawCircle(Brush.radialGradient(listOf(c2c.copy(alpha = (0.5f * a).coerceAtMost(1f)), Color.Transparent), c2, r * 0.85f), r * 0.85f, c2)
+                }
             }
             .padding(horizontal = (18f * sc).dp, vertical = (12f * sc).dp),
         verticalArrangement = Arrangement.SpaceBetween,
