@@ -398,6 +398,16 @@ class MainActivity : ComponentActivity() {
                 fontSize = 12.sp,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
+            if (sv.powerSaver != 0) {
+                Text(
+                    "Weiterlaufen lassen, auch wenn der Sparmodus aktiv ist (braucht etwas mehr Akku):",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                )
+                ToggleRow("Musik-Welle unten in der großen Bubble", sv.lpWave) { c -> edit { it.copy(lpWave = c) } }
+                ToggleRow("Equalizer-Balken bei Musik", sv.lpEq) { c -> edit { it.copy(lpEq = c) } }
+                ToggleRow("Leuchten um die Pille", sv.lpGlow) { c -> edit { it.copy(lpGlow = c) } }
+                ToggleRow("Pulsierender LIVE-Punkt", sv.lpPulse) { c -> edit { it.copy(lpPulse = c) } }
+            }
         }
 
         FoldCard("TESTEN", false) {
@@ -756,17 +766,6 @@ class MainActivity : ComponentActivity() {
                     Chip(n, s.musicHideMin == k) { edit { it.copy(musicHideMin = k) } }
                 }
             }
-        }
-
-        FoldCard("ENERGIESPAR-MODUS", false, s.lpWave || s.lpEq || s.lpGlow || s.lpPulse) {
-            Text(
-                "Im Energiesparmodus des Handys stehen Animationen still, um Akku zu sparen. Hier kannst du einzelne weiter laufen lassen. Das braucht etwas mehr Akku.",
-                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-            )
-            ToggleRow("Musik-Welle unten in der großen Bubble", s.lpWave) { c -> edit { it.copy(lpWave = c) } }
-            ToggleRow("Equalizer-Balken bei Musik", s.lpEq) { c -> edit { it.copy(lpEq = c) } }
-            ToggleRow("Leuchten um die Pille", s.lpGlow) { c -> edit { it.copy(lpGlow = c) } }
-            ToggleRow("Pulsierender LIVE-Punkt", s.lpPulse) { c -> edit { it.copy(lpPulse = c) } }
         }
 
         FoldCard("TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)", false) {

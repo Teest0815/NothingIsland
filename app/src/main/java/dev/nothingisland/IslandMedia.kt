@@ -270,7 +270,7 @@ internal fun MediaExpanded(
                     Brush.verticalGradient(0.78f to Color.Transparent, 1f to c.copy(alpha = (0.5f * a).coerceAtMost(1f))),
                 )
                 // Wellen: vier Schichten, in der Mitte höher als an den Rändern; weiche Verläufe, damit die Schichten ineinander übergehen
-                val amp = h * (0.06f + 0.06f * lvl) * (0.5f + 0.5f * sp)
+                val amp = h * (0.09f + 0.07f * lvl) * (0.5f + 0.5f * sp)
                 val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
                 val twoPi = 2f * Math.PI.toFloat()
                 fun wave(base: Float, ampl: Float, cycles: Float, phase: Float, col: Color, alpha: Float) {
@@ -281,7 +281,7 @@ internal fun MediaExpanded(
                         val u = i.toFloat() / n
                         val s = kotlin.math.sin(Math.PI.toFloat() * u)
                         val bell = s * s
-                        val y = h - base * (0.45f + 0.9f * bell) - ampl * (0.5f + 0.8f * bell) * kotlin.math.sin(twoPi * cycles * u + phase)
+                        val y = h - base * (0.5f + 1.1f * bell) - ampl * (0.5f + 1.0f * bell) * kotlin.math.sin(twoPi * cycles * u + phase)
                         ys[i] = y
                         if (y < top) top = y
                     }
