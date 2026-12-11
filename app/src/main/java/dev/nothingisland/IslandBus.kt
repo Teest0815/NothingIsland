@@ -156,6 +156,8 @@ data class IslandSettings(
     val hapticAmp: Int = 110,
     /** Equalizer-Balken bei laufender Musik. */
     val equalizer: Boolean = true,
+    /** Leuchten unten in der großen Musik-Bubble: 0 = Farbe des Covers, 1 = Akzentfarbe, 2 = aus. */
+    val mediaGlow: Int = 0,
     /** Drehender Punktkreis um Symbole bei Meldungen und Aktivitäten. */
     val dotRing: Boolean = true,
     /** Pausierte Musik nach so vielen Minuten ausblenden (0 = nie). */
@@ -677,6 +679,7 @@ object IslandBus {
             hapticMs = p.getInt("hapticMs", d.hapticMs),
             hapticAmp = p.getInt("hapticAmp", d.hapticAmp),
             equalizer = p.getBoolean("equalizer", d.equalizer),
+            mediaGlow = p.getInt("mediaGlow", d.mediaGlow).coerceIn(0, 2),
             dotRing = p.getBoolean("dotRing", d.dotRing),
             musicHideMin = p.getInt("musicHideMin", d.musicHideMin).coerceIn(0, 120),
             suppressPopups = p.getBoolean("suppressPopups", d.suppressPopups),
@@ -777,6 +780,7 @@ object IslandBus {
             .putInt("hapticMs", s.hapticMs)
             .putInt("hapticAmp", s.hapticAmp)
             .putBoolean("equalizer", s.equalizer)
+            .putInt("mediaGlow", s.mediaGlow)
             .putBoolean("dotRing", s.dotRing)
             .putInt("musicHideMin", s.musicHideMin)
             .putBoolean("suppressPopups", s.suppressPopups)

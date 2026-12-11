@@ -1,5 +1,17 @@
 package dev.nothingisland
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
@@ -212,8 +224,40 @@ internal fun MediaExpanded(
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val frac = dragFrac ?: if (dur > 0) pos.toFloat() / dur else 0f
 
+    // Leuchten unten: Farbe vom Cover (oder Akzent), wechselt beim Songwechsel weich und atmet langsam.
+    val glowMode = IslandBus.settings.collectAsState().value.mediaGlow
+    val coverCol by produceState<Color?>(null, track.third) {
+        value = track.third?.let { withContext(Dispatchers.Default) { coverColor(it) } }
+    }
+    val accent = NothingRed
+    val glowTarget = if (glowMode == 0) (coverCol ?: accent) else accent
+    val glowColor by animateColorAsState(glowTarget, tween(900, easing = FastOutSlowInEasing), label = "mglow")
+    val glowOn by animateFloatAsState(if (glowMode == 2) 0f else if (e.playing) 1f else 0.55f, tween(600), label = "mglowA")
+    val glowAnim = e.playing && screenOnM && !lowM && glowMode != 2
+    val glowT = rememberInfiniteTransition(label = "mglowT")
+    val glowPhase by glowT.animateFloat(0f, (2f * Math.PI).toFloat(), infiniteRepeatable(tween(6500, easing = LinearEasing)), label = "mglowP")
     Column(
-        modifier = modifier.padding(horizontal = (18f * sc).dp, vertical = (12f * sc).dp),
+        modifier = modifier
+            .drawBehind {
+                if (glowOn <= 0.01f) return@drawBehind
+                val ph = if (glowAnim) glowPhase else 0f
+                val breathe = if (glowAnim) 0.8f + 0.2f * kotlin.math.sin(ph * 1.0f) else 0.85f
+                val c = glowColor
+                val w = size.width
+                val h = size.height
+                // Band am unteren Rand
+                drawRect(
+                    Brush.verticalGradient(0.5f to Color.Transparent, 1f to c.copy(alpha = 0.34f * glowOn * breathe)),
+                )
+                // zwei weiche Lichtflecken, die gegenläufig wandern
+                val r = w * 0.62f
+                val c1 = Offset(w * (0.5f + 0.28f * kotlin.math.sin(ph)), h * 1.04f)
+                val c2 = Offset(w * (0.5f - 0.3f * kotlin.math.sin(ph * 0.8f + 1.2f)), h * 1.08f)
+                drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.62f * glowOn * breathe), Color.Transparent), c1, r), r, c1)
+                val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.28f)
+                drawCircle(Brush.radialGradient(listOf(c2c.copy(alpha = 0.42f * glowOn * breathe), Color.Transparent), c2, r * 0.8f), r * 0.8f, c2)
+            }
+            .padding(horizontal = (18f * sc).dp, vertical = (12f * sc).dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         FlexRow(tall) {
@@ -487,3 +531,34 @@ private fun LyricsView(state: LyricsState, posMs: Long, sc: Float) {
         }
     }
 }
+
+/** Auffälligste Farbe eines Covers: Mittel der satten, hellen Bildpunkte, kräftig nachgezogen. */
+private fun coverColor(bmp: androidx.compose.ui.graphics.ImageBitmap): Color? = runCatching {
+    val src = bmp.asAndroidBitmap()
+    val small = android.graphics.Bitmap.createScaledBitmap(src.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 24, 24, true)
+    val px = IntArray(24 * 24)
+    small.getPixels(px, 0, 24, 0, 0, 24, 24)
+    val hsv = FloatArray(3)
+    var x = 0.0
+    var y = 0.0
+    var sat = 0.0
+    var val_ = 0.0
+    var wsum = 0.0
+    for (c in px) {
+        android.graphics.Color.colorToHSV(c, hsv)
+        val w = hsv[1].toDouble() * hsv[2].toDouble() + 0.02
+        // Farbton als Kreis mitteln, damit Rot (0°/360°) nicht zu Grün wird
+        val a = Math.toRadians(hsv[0].toDouble())
+        x += kotlin.math.cos(a) * w
+        y += kotlin.math.sin(a) * w
+        sat += hsv[1] * w
+        val_ += hsv[2] * w
+        wsum += w
+    }
+    if (wsum <= 0.0) return@runCatching null
+    var hue = Math.toDegrees(kotlin.math.atan2(y, x)).toFloat()
+    if (hue < 0f) hue += 360f
+    val s = ((sat / wsum).toFloat() * 1.25f).coerceIn(0.45f, 1f)
+    val v = ((val_ / wsum).toFloat() * 1.2f).coerceIn(0.8f, 1f)
+    Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, s, v)))
+}.getOrNull()

@@ -738,6 +738,12 @@ class MainActivity : ComponentActivity() {
 
         FoldCard("MUSIK", false) {
             ToggleRow("Equalizer-Balken bei laufender Musik", s.equalizer) { c -> edit { it.copy(equalizer = c) } }
+            Text("Leuchten unten in der großen Musik-Bubble", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "COVER-FARBE", 1 to "AKZENTFARBE", 2 to "AUS").forEach { (k, n) ->
+                    Chip(n, s.mediaGlow == k) { edit { it.copy(mediaGlow = k) } }
+                }
+            }
             ToggleRow("Podcast: Vor-/Zurückspulen-Tasten", s.mediaSeek) { c -> edit { it.copy(mediaSeek = c) } }
             ToggleRow("Wischen links/rechts: Song zurück/vor", s.swipeSkip) { c -> edit { it.copy(swipeSkip = c) } }
             Text("Pausierte Musik ausblenden nach", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
