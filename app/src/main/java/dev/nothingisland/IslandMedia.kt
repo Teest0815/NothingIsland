@@ -230,7 +230,20 @@ internal fun MediaExpanded(
     }
     val accent = NothingRed
     val glowTarget = if (glowMode == 0) (coverCol ?: accent) else accent
-    val glowColor by animateColorAsState(glowTarget, tween(900, easing = FastOutSlowInEasing), label = "mglow")
+    // Erst anzeigen, wenn die Cover-Farbe feststeht (sonst erst Akzentfarbe, dann Umblenden). Beim Öffnen fährt die Welle weich ein.
+    val glowReady = glowMode != 0 || track.third == null || coverCol != null
+    val glowColorA = remember { androidx.compose.animation.Animatable(glowTarget) }
+    val glowSeen = remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(glowTarget, glowReady) {
+        if (!glowReady) return@LaunchedEffect
+        if (!glowSeen.value) { glowSeen.value = true; glowColorA.snapTo(glowTarget) }
+        else glowColorA.animateTo(glowTarget, tween(900, easing = FastOutSlowInEasing))
+    }
+    val glowColor = glowColorA.value
+    val intro = remember { Animatable(0f) }
+    LaunchedEffect(glowReady) {
+        if (glowReady) { kotlinx.coroutines.delay(280); intro.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) }
+    }
     val glowOn by animateFloatAsState(if (glowMode == 2) 0f else if (e.playing) 1f else 0.55f, tween(600), label = "mglowA")
     val glowSync = IslandBus.settings.collectAsState().value.mediaGlowSync
     val glowAnim = e.playing && screenOnM && (!lowM || IslandBus.settings.collectAsState().value.lpWave) && glowMode != 2
@@ -255,7 +268,8 @@ internal fun MediaExpanded(
     Column(
         modifier = modifier
             .drawBehind {
-                if (glowOn <= 0.01f) return@drawBehind
+                val iv = intro.value
+                if (glowOn <= 0.01f || iv <= 0.01f) return@drawBehind
                 val ph = wavePhase.floatValue
                 val sp = waveSpeed.value
                 // Stärke: mit der Musik (Pegel) oder ruhig atmend
@@ -264,13 +278,13 @@ internal fun MediaExpanded(
                 val c = glowColor
                 val w = size.width
                 val h = size.height
-                val a = glowOn * power
+                val a = glowOn * power * iv
                 // Band über die ganze Breite bis in die Ecken (kein dunkler Rand), nur im unteren Fünftel
                 drawRect(
                     Brush.verticalGradient(0.78f to Color.Transparent, 1f to c.copy(alpha = (0.5f * a).coerceAtMost(1f))),
                 )
                 // Wellen: vier Schichten, in der Mitte höher als an den Rändern; weiche Verläufe, damit die Schichten ineinander übergehen
-                val amp = h * (0.09f + 0.07f * lvl) * (0.5f + 0.5f * sp)
+                val amp = h * (0.12f + 0.08f * lvl) * (0.5f + 0.5f * sp) * (0.25f + 0.75f * iv)
                 val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
                 val twoPi = 2f * Math.PI.toFloat()
                 fun wave(base: Float, ampl: Float, cycles: Float, phase: Float, col: Color, alpha: Float) {
@@ -281,7 +295,7 @@ internal fun MediaExpanded(
                         val u = i.toFloat() / n
                         val s = kotlin.math.sin(Math.PI.toFloat() * u)
                         val bell = s * s
-                        val y = h - base * (0.5f + 1.1f * bell) - ampl * (0.5f + 1.0f * bell) * kotlin.math.sin(twoPi * cycles * u + phase)
+                        val y = h - base * (0.55f + 1.4f * bell) - ampl * (0.5f + 1.2f * bell) * kotlin.math.sin(twoPi * cycles * u + phase)
                         ys[i] = y
                         if (y < top) top = y
                     }
