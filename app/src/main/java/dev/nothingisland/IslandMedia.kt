@@ -7,7 +7,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -259,18 +258,26 @@ internal fun MediaExpanded(
                 drawRect(
                     Brush.verticalGradient(0.78f to Color.Transparent, 1f to c.copy(alpha = (0.5f * a).coerceAtMost(1f))),
                 )
-                // zwei flache, weiche Lichtflecken, die gegenläufig wandern
-                val rise = h * (0.30f + 0.12f * lvl)
-                val r = w * 0.7f
-                val c1 = Offset(w * (0.5f + 0.3f * kotlin.math.sin(ph)), h)
-                val c2 = Offset(w * (0.5f - 0.32f * kotlin.math.sin(ph * 0.8f + 1.2f)), h)
+                // Wellen: drei übereinanderliegende Flächen, deren Oberkante in Wellen läuft und nach oben ausblendet
+                val amp = h * (0.07f + 0.07f * lvl)
                 val c2c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.25f)
-                withTransform({ scale(1f, rise / r, pivot = c1) }) {
-                    drawCircle(Brush.radialGradient(listOf(c.copy(alpha = (0.75f * a).coerceAtMost(1f)), Color.Transparent), c1, r), r, c1)
+                fun wave(base: Float, ampl: Float, cycles: Float, phase: Float, col: Color, alpha: Float) {
+                    val top = h - base - ampl
+                    val path = androidx.compose.ui.graphics.Path()
+                    val n = 36
+                    path.moveTo(0f, h)
+                    for (i in 0..n) {
+                        val x = w * i / n
+                        val y = h - base - ampl * kotlin.math.sin(2f * Math.PI.toFloat() * cycles * i / n + phase)
+                        path.lineTo(x, y)
+                    }
+                    path.lineTo(w, h)
+                    path.close()
+                    drawPath(path, Brush.verticalGradient(0f to Color.Transparent, 1f to col.copy(alpha = (alpha * a).coerceAtMost(1f)), startY = top - ampl, endY = h))
                 }
-                withTransform({ scale(1f, rise * 0.8f / (r * 0.85f), pivot = c2) }) {
-                    drawCircle(Brush.radialGradient(listOf(c2c.copy(alpha = (0.5f * a).coerceAtMost(1f)), Color.Transparent), c2, r * 0.85f), r * 0.85f, c2)
-                }
+                wave(h * 0.20f, amp * 1.0f, 1f, ph + 2f, c, 0.55f)
+                wave(h * 0.15f, amp * 0.8f, 2f, -ph * 2f + 1f, c2c, 0.45f)
+                wave(h * 0.10f, amp * 0.6f, 1f, ph, c, 0.6f)
             }
             .padding(horizontal = (18f * sc).dp, vertical = (12f * sc).dp),
         verticalArrangement = Arrangement.SpaceBetween,
