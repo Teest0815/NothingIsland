@@ -47,7 +47,6 @@ internal fun WavyBar(
     // Im Sparmodus ist der Balken eine gerade Linie, außer die Welle ist dort ausdrücklich erlaubt.
     val allow = wavy && (!lp || keepInLp)
     val ampK by animateFloatAsState(if (allow) 1f else 0f, tween(500), label = "wbAmp")
-    val moving = allow
     val t = rememberInfiniteTransition(label = "wb")
     val ph by t.animateFloat(
         0f, (2.0 * Math.PI).toFloat(),
@@ -75,7 +74,7 @@ internal fun WavyBar(
         }
         if (xEnd <= 0.5f) return@Canvas
         val taper = (len * 0.5f).coerceAtLeast(1f)
-        val phase = if (moving) ph else 0f
+        val phase = if (lp && !keepInLp) 0f else ph
         val path = Path()
         var x = sw / 2f
         val endX = (xEnd - gap).coerceAtLeast(sw / 2f)

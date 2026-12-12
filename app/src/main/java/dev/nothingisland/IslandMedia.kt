@@ -59,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -234,6 +235,14 @@ internal fun MediaExpanded(
     }
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val frac = dragFrac ?: if (dur > 0) pos.toFloat() / dur else 0f
+    // Fortschritt gleitet zwischen den Updates (alle 0,25–1 s) linear weiter, statt zu springen.
+    val tickMs = if (lowM) 1000 else if (Lyrics.enabled) 250 else 500
+    val lastFrac = remember { floatArrayOf(frac) }
+    val fracSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        if (dragFrac != null || !e.playing || kotlin.math.abs(frac - lastFrac[0]) > 0.02f) tween(160, easing = FastOutSlowInEasing)
+        else tween(tickMs + 40, easing = LinearEasing)
+    val fracShown by animateFloatAsState(frac, fracSpec, label = "seekFrac")
+    SideEffect { lastFrac[0] = frac }
 
     // Leuchten unten: Farbe vom Cover (oder Akzent), wechselt beim Songwechsel weich und atmet langsam.
     val glowMode = IslandBus.settings.collectAsState().value.mediaGlow
@@ -491,7 +500,7 @@ internal fun MediaExpanded(
                 val barH = ((3f + 4f * seekPulse.value) * sc).dp
                 val thumbH by animateDpAsState(((if (dragFrac != null) 18f else 13f) * sc).dp, spring(dampingRatio = 0.7f, stiffness = 500f), label = "thumb")
                 WavyBar(
-                    fraction = frac,
+                    fraction = if (dragFrac != null) frac else fracShown,
                     modifier = Modifier.fillMaxSize(),
                     stroke = barH, amp = (2f * sc).dp, wavelength = (30f * sc).dp,
                     color = NothingRed, track = DotGray, wavy = e.playing,
