@@ -194,7 +194,18 @@ internal fun MediaExpanded(
     val seekPulse = remember { Animatable(0f) }
     val seekScope = rememberCoroutineScope()
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var base by remember(e.positionMs, e.positionStamp) { mutableStateOf(e.positionMs to e.positionStamp) }
+    // Anzeigeposition merken: Beim Pausieren/Weiterspielen liefern manche Player eine leicht abweichende Position.
+    // Dann behalten wir die gerade angezeigte Stelle, damit der Balken nicht springt.
+    val shownPos = remember { longArrayOf(-1L) }
+    val lastPlaying = remember { booleanArrayOf(e.playing) }
+    var base by remember(e.positionMs, e.positionStamp) {
+        val transition = lastPlaying[0] != e.playing
+        lastPlaying[0] = e.playing
+        val fresh = e.positionMs to e.positionStamp
+        val keep = transition && shownPos[0] >= 0 && e.positionMs >= 0 &&
+            kotlin.math.abs(shownPos[0] - (e.positionMs + if (e.playing) (SystemClock.elapsedRealtime() - e.positionStamp) else 0L)) < 3000L
+        mutableStateOf(if (keep) shownPos[0] to SystemClock.elapsedRealtime() else fresh)
+    }
     val screenOnM by IslandBus.screenOn.collectAsState()
     val lowM by IslandBus.lowPower.collectAsState()
     LaunchedEffect(e.playing, screenOnM) {
@@ -207,6 +218,7 @@ internal fun MediaExpanded(
     val dur = e.durationMs
     val raw = if (base.first < 0) 0L else base.first + (if (e.playing) (now - base.second) else 0L)
     val pos = if (dur > 0) raw.coerceIn(0L, dur) else raw.coerceAtLeast(0L)
+    shownPos[0] = pos
     // Liedtext: erst abrufen, wenn die Taste an ist (sendet Titel/Interpret an lrclib.net).
     val lyricsOn = Lyrics.enabled
     val lyricsState by produceState<LyricsState>(LyricsState.Loading, e.title, e.text, lyricsOn) {
@@ -477,17 +489,14 @@ internal fun MediaExpanded(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 val barH = ((3f + 4f * seekPulse.value) * sc).dp
+                val thumbH by animateDpAsState(((if (dragFrac != null) 18f else 13f) * sc).dp, spring(dampingRatio = 0.7f, stiffness = 500f), label = "thumb")
                 WavyBar(
                     fraction = frac,
-                    modifier = Modifier.fillMaxWidth().height(barH + (6f * sc).dp),
-                    stroke = barH, amp = (1.8f * sc).dp, wavelength = (15f * sc).dp,
+                    modifier = Modifier.fillMaxSize(),
+                    stroke = barH, amp = (2f * sc).dp, wavelength = (30f * sc).dp,
                     color = NothingRed, track = DotGray, wavy = e.playing,
+                    thumbHeight = thumbH, thumbWidth = (3f * sc).dp, thumbColor = Fg,
                 )
-                // Kleiner Strich zum Ziehen.
-                Box(Modifier.fillMaxWidth(frac.coerceIn(0.02f, 1f)), contentAlignment = Alignment.CenterEnd) {
-                    val thumbH by animateDpAsState(((if (dragFrac != null) 18f else 12f) * sc).dp, spring(dampingRatio = 0.7f, stiffness = 500f), label = "thumb")
-                    Box(Modifier.width((3f * sc).dp).height(thumbH).clip(RoundedCornerShape(50)).background(Fg))
-                }
             }
             Spacer(Modifier.width((8f * sc).dp))
             Text(

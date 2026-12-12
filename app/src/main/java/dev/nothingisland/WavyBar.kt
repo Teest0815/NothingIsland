@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * Fortschrittsbalken mit leichter Welle (wie bei Material You, aber dezenter).
@@ -37,10 +38,16 @@ internal fun WavyBar(
     track: Color,
     wavy: Boolean = true,
     fillAlpha: Float = 1f,
+    thumbHeight: Dp = Dp.Unspecified,
+    thumbWidth: Dp = Dp.Unspecified,
+    thumbColor: Color = Color.White,
 ) {
     val lp by IslandBus.lowPower.collectAsState()
-    val ampK by animateFloatAsState(if (wavy) 1f else 0f, tween(500), label = "wbAmp")
-    val moving = wavy && !lp
+    val keepInLp = IslandBus.settings.collectAsState().value.lpBar
+    // Im Sparmodus ist der Balken eine gerade Linie, außer die Welle ist dort ausdrücklich erlaubt.
+    val allow = wavy && (!lp || keepInLp)
+    val ampK by animateFloatAsState(if (allow) 1f else 0f, tween(500), label = "wbAmp")
+    val moving = allow
     val t = rememberInfiniteTransition(label = "wb")
     val ph by t.animateFloat(
         0f, (2.0 * Math.PI).toFloat(),
@@ -51,20 +58,27 @@ internal fun WavyBar(
         val w = size.width
         val cy = size.height / 2f
         val sw = stroke.toPx()
+        val hasThumb = thumbHeight != Dp.Unspecified
+        val gap = if (hasThumb) 4.dp.toPx() else 0f
         val xEnd = (fraction.coerceIn(0f, 1f) * w)
         val a = amp.toPx() * ampK
         val len = wavelength.toPx()
         val round = StrokeCap.Round
         // Rest der Strecke: gerade Linie
-        if (xEnd < w - 0.5f) {
-            drawLine(track, Offset(xEnd.coerceAtLeast(sw / 2f), cy), Offset(w - sw / 2f, cy), strokeWidth = sw, cap = round)
+        if (hasThumb) {
+            val tw = thumbWidth.toPx()
+            drawLine(thumbColor, Offset(xEnd, cy - thumbHeight.toPx() / 2f), Offset(xEnd, cy + thumbHeight.toPx() / 2f), strokeWidth = tw, cap = round)
+        }
+        val trackStart = (xEnd + gap).coerceAtLeast(sw / 2f)
+        if (trackStart < w - sw / 2f) {
+            drawLine(track, Offset(trackStart, cy), Offset(w - sw / 2f, cy), strokeWidth = sw, cap = round)
         }
         if (xEnd <= 0.5f) return@Canvas
-        val taper = (len * 0.9f).coerceAtLeast(1f)
+        val taper = (len * 0.5f).coerceAtLeast(1f)
         val phase = if (moving) ph else 0f
         val path = Path()
         var x = sw / 2f
-        val endX = xEnd.coerceAtLeast(sw / 2f)
+        val endX = (xEnd - gap).coerceAtLeast(sw / 2f)
         var first = true
         while (true) {
             val k = ((endX - x) / taper).coerceIn(0f, 1f)

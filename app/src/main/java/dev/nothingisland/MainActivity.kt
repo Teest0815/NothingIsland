@@ -407,6 +407,7 @@ class MainActivity : ComponentActivity() {
                 ToggleRow("Equalizer-Balken bei Musik", sv.lpEq) { c -> edit { it.copy(lpEq = c) } }
                 ToggleRow("Leuchten um die Pille", sv.lpGlow) { c -> edit { it.copy(lpGlow = c) } }
                 ToggleRow("Pulsierender LIVE-Punkt", sv.lpPulse) { c -> edit { it.copy(lpPulse = c) } }
+                ToggleRow("Wellige Fortschrittsbalken (sonst gerade Linie)", sv.lpBar) { c -> edit { it.copy(lpBar = c) } }
             }
         }
 

@@ -165,6 +165,7 @@ data class IslandSettings(
     val lpEq: Boolean = false,
     val lpGlow: Boolean = false,
     val lpPulse: Boolean = false,
+    val lpBar: Boolean = false,
     /** Drehender Punktkreis um Symbole bei Meldungen und Aktivitäten. */
     val dotRing: Boolean = true,
     /** Pausierte Musik nach so vielen Minuten ausblenden (0 = nie). */
@@ -692,6 +693,7 @@ object IslandBus {
             lpEq = p.getBoolean("lpEq", d.lpEq),
             lpGlow = p.getBoolean("lpGlow", d.lpGlow),
             lpPulse = p.getBoolean("lpPulse", d.lpPulse),
+            lpBar = p.getBoolean("lpBar", d.lpBar),
             dotRing = p.getBoolean("dotRing", d.dotRing),
             musicHideMin = p.getInt("musicHideMin", d.musicHideMin).coerceIn(0, 120),
             suppressPopups = p.getBoolean("suppressPopups", d.suppressPopups),
@@ -798,6 +800,7 @@ object IslandBus {
             .putBoolean("lpEq", s.lpEq)
             .putBoolean("lpGlow", s.lpGlow)
             .putBoolean("lpPulse", s.lpPulse)
+            .putBoolean("lpBar", s.lpBar)
             .putBoolean("dotRing", s.dotRing)
             .putInt("musicHideMin", s.musicHideMin)
             .putBoolean("suppressPopups", s.suppressPopups)

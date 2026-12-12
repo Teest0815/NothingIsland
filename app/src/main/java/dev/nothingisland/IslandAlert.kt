@@ -333,7 +333,7 @@ internal fun OngoingExpanded(
                     .padding(bottom = (2f * sc).dp)
                     .fillMaxWidth()
                     .height((8f * sc).dp),
-                stroke = 2.dp, amp = (1.3f * sc).dp, wavelength = (12f * sc).dp,
+                stroke = 2.dp, amp = (1.5f * sc).dp, wavelength = (24f * sc).dp,
                 color = NothingRed, track = DotGray, fillAlpha = glow,
             )
         }
