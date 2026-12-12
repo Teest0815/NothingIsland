@@ -477,10 +477,11 @@ internal fun MediaExpanded(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 val barH = ((3f + 4f * seekPulse.value) * sc).dp
-                Box(Modifier.fillMaxWidth().height(barH).clip(RoundedCornerShape(50)).background(DotGray))
-                Box(
-                    Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(barH)
-                        .clip(RoundedCornerShape(50)).background(NothingRed),
+                WavyBar(
+                    fraction = frac,
+                    modifier = Modifier.fillMaxWidth().height(barH + (6f * sc).dp),
+                    stroke = barH, amp = (1.8f * sc).dp, wavelength = (15f * sc).dp,
+                    color = NothingRed, track = DotGray, wavy = e.playing,
                 )
                 // Kleiner Strich zum Ziehen.
                 Box(Modifier.fillMaxWidth(frac.coerceIn(0.02f, 1f)), contentAlignment = Alignment.CenterEnd) {

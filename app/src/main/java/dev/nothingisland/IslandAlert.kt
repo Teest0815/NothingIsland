@@ -325,23 +325,18 @@ internal fun OngoingExpanded(
         }
         e.progress?.let { _ ->
             val p = shownProg
-            Box(
-                Modifier
+            WavyBar(
+                fraction = p,
+                modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = (28f * sc).dp)
-                    .padding(bottom = (5f * sc).dp)
+                    .padding(bottom = (2f * sc).dp)
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(DotGray),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(p.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .graphicsLayer { alpha = glow }
-                        .background(NothingRed),
-                )
-            }
+                    .height((8f * sc).dp),
+                stroke = 2.dp, amp = (1.3f * sc).dp, wavelength = (12f * sc).dp,
+                color = NothingRed, track = DotGray, fillAlpha = glow,
+            )
+        }
         }
     }
 }
