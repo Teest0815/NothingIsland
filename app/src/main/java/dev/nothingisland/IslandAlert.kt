@@ -337,7 +337,6 @@ internal fun OngoingExpanded(
                 color = NothingRed, track = DotGray, fillAlpha = glow,
             )
         }
-        }
     }
 }
 
