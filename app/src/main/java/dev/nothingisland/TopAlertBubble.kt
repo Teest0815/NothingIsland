@@ -208,7 +208,7 @@ internal fun TopAlertBubble(
                         translationY = -(1f - k) * (h + 24f) * density * 0.5f
                         val sk = (0.86f + 0.14f * k.coerceAtMost(1.04f)) * (1f - 0.05f * idx)
                         scaleX = sk; scaleY = sk
-                        alpha = (k * 2.2f).coerceIn(0f, 1f) * (1f - 0.28f * idx).coerceIn(0.2f, 1f)
+                        alpha = (k * 2.2f).coerceIn(0f, 1f)
                     }
                     .clip(shape)
                     .background(Bg)
@@ -232,7 +232,7 @@ internal fun TopAlertBubble(
                     translationY += fi * 8f * density
                     val sk = pop.value * (0.9f + 0.1f * k.coerceAtMost(1f)) * landing * (1f - 0.05f * fi)
                     scaleX = sk; scaleY = sk
-                    alpha = (k * 2.2f).coerceIn(0f, 1f) * (1f - abs(sw) / (w * density * 0.9f)).coerceIn(0f, 1f) * (1f - 0.28f * fi)
+                    alpha = (k * 2.2f).coerceIn(0f, 1f) * (1f - abs(sw) / (w * density * 0.9f)).coerceIn(0f, 1f)
                 }
                 .clip(shape)
                 .background(Bg)
