@@ -486,12 +486,18 @@ internal fun ScannerContent(
                 val fr = frameDp.toPx()
                 val shrink = 14.dp.toPx() * lock
                 val grow = (1f - intro.value) * 40.dp.toPx()
-                val side = fr - shrink + grow
+                // In der Island scannt das ganze Feld: Rahmen und Suchlinie nutzen die komplette Fläche.
+                val side = (if (compact) minOf(size.width, size.height) - 24.dp.toPx() else fr) - shrink + grow
                 val left = (size.width - side) / 2f
-                val top = cy.toPx() - side / 2f
+                val top = if (compact) (size.height - side) / 2f else cy.toPx() - side / 2f
                 val r = (if (compact) 20.dp else 26.dp).toPx()
-                drawRect(Color.Black.copy(alpha = (0.55f + 0.2f * lock) * intro.value))
-                drawRoundRect(Color.Transparent, Offset(left, top), GSize(side, side), CornerRadius(r), blendMode = BlendMode.Clear)
+                if (compact) {
+                    // Kein dunkler Rand: das Kamerabild bleibt überall hell, nur beim Treffer dunkelt es leicht ab.
+                    drawRect(Color.Black.copy(alpha = 0.32f * lock * intro.value))
+                } else {
+                    drawRect(Color.Black.copy(alpha = (0.55f + 0.2f * lock) * intro.value))
+                    drawRoundRect(Color.Transparent, Offset(left, top), GSize(side, side), CornerRadius(r), blendMode = BlendMode.Clear)
+                }
 
                 // Ecken
                 val col = lerp(Color.White, NothingRed, lock)
@@ -546,10 +552,10 @@ internal fun ScannerContent(
                 }
             }
             if (!compact || scan == null) Text(
-                if (scan == null) (if (compact) "CODE AUSRICHTEN" else "CODE IM RAHMEN AUSRICHTEN") else "CODE ERKANNT",
+                if (scan == null) (if (compact) "CODE IRGENDWO IM FELD HALTEN" else "CODE IM RAHMEN AUSRICHTEN") else "CODE ERKANNT",
                 color = Color.White.copy(alpha = 0.85f * intro.value),
                 fontFamily = Mono, fontSize = 11.sp, letterSpacing = 2.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = cy + frameDp / 2 + (if (compact) 12.dp else 22.dp)),
+                modifier = Modifier.fillMaxWidth().padding(top = if (compact) maxHeight - 40.dp else cy + frameDp / 2 + 22.dp),
             )
         }
 
