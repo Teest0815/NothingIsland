@@ -487,11 +487,11 @@ internal fun ScannerContent(
                 val shrink = 14.dp.toPx() * lock
                 val grow = (1f - intro.value) * 40.dp.toPx()
                 // In der Island scannt das ganze Feld: Rahmen und Suchlinie nutzen die komplette Fläche.
-                val side = (if (compact) minOf(size.width, size.height) - 2f * 8.dp.toPx() else fr) - shrink + grow
+                val side = (if (compact) minOf(size.width, size.height) - 4.dp.toPx() else fr) - shrink + grow
                 val left = (size.width - side) / 2f
                 val top = if (compact) (size.height - side) / 2f else cy.toPx() - side / 2f
                 // In der Island folgen die Ecken der Rundung der Island (mit 8 dp Abstand zum Rand).
-                val r = if (compact) maxOf(cornerDp.toPx() - 8.dp.toPx(), 10.dp.toPx()) else 26.dp.toPx()
+                val r = if (compact) maxOf(cornerDp.toPx() - 2.dp.toPx(), 10.dp.toPx()) else 26.dp.toPx()
                 if (compact) {
                     // Kein dunkler Rand: das Kamerabild bleibt überall hell, nur beim Treffer dunkelt es leicht ab.
                     drawRect(Color.Black.copy(alpha = 0.32f * lock * intro.value))
@@ -506,19 +506,12 @@ internal fun ScannerContent(
                 val sw = 4.dp.toPx()
                 val a = intro.value.coerceIn(0f, 1f)
                 fun corner(x: Float, y: Float, sx: Float, sy: Float) {
+                    // Ein Winkel mit runder Ecke: senkrechtes Stück, Viertelkreis, waagerechtes Stück (für alle vier Ecken gleich).
+                    val k = 0.5523f
                     val p = Path()
                     p.moveTo(x, y + sy * len)
                     p.lineTo(x, y + sy * r)
-                    val ox = if (sx > 0) x else x - 2 * r
-                    val oy = if (sy > 0) y else y - 2 * r
-                    val start = when {
-                        sx > 0 && sy > 0 -> 180f
-                        sx < 0 && sy > 0 -> 270f
-                        sx < 0 && sy < 0 -> 0f
-                        else -> 90f
-                    }
-                    val sweepA = if ((sx > 0) == (sy > 0)) 90f else 90f
-                    p.arcTo(Rect(ox, oy, ox + 2 * r, oy + 2 * r), start, sweepA, false)
+                    p.cubicTo(x, y + sy * r * (1f - k), x + sx * r * (1f - k), y, x + sx * r, y)
                     p.lineTo(x + sx * len, y)
                     drawPath(p, col.copy(alpha = a), style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
