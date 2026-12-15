@@ -487,10 +487,11 @@ internal fun ScannerContent(
                 val shrink = 14.dp.toPx() * lock
                 val grow = (1f - intro.value) * 40.dp.toPx()
                 // In der Island scannt das ganze Feld: Rahmen und Suchlinie nutzen die komplette Fläche.
-                val side = (if (compact) minOf(size.width, size.height) - 24.dp.toPx() else fr) - shrink + grow
+                val side = (if (compact) minOf(size.width, size.height) - 2f * 8.dp.toPx() else fr) - shrink + grow
                 val left = (size.width - side) / 2f
                 val top = if (compact) (size.height - side) / 2f else cy.toPx() - side / 2f
-                val r = (if (compact) 20.dp else 26.dp).toPx()
+                // In der Island folgen die Ecken der Rundung der Island (mit 8 dp Abstand zum Rand).
+                val r = if (compact) maxOf(cornerDp.toPx() - 8.dp.toPx(), 10.dp.toPx()) else 26.dp.toPx()
                 if (compact) {
                     // Kein dunkler Rand: das Kamerabild bleibt überall hell, nur beim Treffer dunkelt es leicht ab.
                     drawRect(Color.Black.copy(alpha = 0.32f * lock * intro.value))
@@ -501,7 +502,7 @@ internal fun ScannerContent(
 
                 // Ecken
                 val col = lerp(Color.White, NothingRed, lock)
-                val len = (if (compact) 26.dp else 34.dp).toPx()
+                val len = if (compact) maxOf(26.dp.toPx(), r + 14.dp.toPx()) else 34.dp.toPx()
                 val sw = 4.dp.toPx()
                 val a = intro.value.coerceIn(0f, 1f)
                 fun corner(x: Float, y: Float, sx: Float, sy: Float) {
