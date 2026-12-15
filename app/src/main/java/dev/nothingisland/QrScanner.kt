@@ -419,7 +419,7 @@ internal fun ScannerContent(
     var scan by remember { mutableStateOf<Scan?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torch by remember { mutableStateOf(false) }
-    var zoom2 by remember { mutableStateOf(false) }
+    var zoomR by remember { mutableStateOf(1f) }
     val exec = remember { Executors.newSingleThreadExecutor() }
     val analyzer = remember {
         CodeAnalyzer { text, fmt ->
@@ -457,7 +457,13 @@ internal fun ScannerContent(
         if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) onFail()
     }
     LaunchedEffect(torch, camera) { runCatching { camera?.cameraControl?.enableTorch(torch) } }
-    LaunchedEffect(zoom2, camera) { runCatching { camera?.cameraControl?.setZoomRatio(if (zoom2) 2f else 1f) } }
+    // Aktuellen Zoom (auch von Fingern) mitlesen, damit der Knopf ihn anzeigt.
+    DisposableEffect(camera) {
+        val cam = camera
+        val obs = androidx.lifecycle.Observer<androidx.camera.core.ZoomState> { zoomR = it.zoomRatio }
+        if (cam != null) runCatching { cam.cameraInfo.zoomState.observe(owner, obs) }
+        onDispose { if (cam != null) runCatching { cam.cameraInfo.zoomState.removeObserver(obs) } }
+    }
 
     val lock by animateFloatAsState(if (scan != null) 1f else 0f, spring(0.55f, 260f), label = "lock")
     val intro = remember { Animatable(0f) }
@@ -567,8 +573,14 @@ internal fun ScannerContent(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon({ zoom2 = !zoom2 }, zoom2, if (compact) 38.dp else 46.dp) {
-                    Text(if (zoom2) "2×" else "1×", color = if (zoom2) Color.Black else Color.White, fontFamily = Mono, fontSize = 12.sp)
+                val zoomed = zoomR > 1.05f
+                RoundIcon(
+                    { runCatching { camera?.cameraControl?.setZoomRatio(if (zoomed) 1f else 2f) } },
+                    zoomed, if (compact) 38.dp else 46.dp,
+                ) {
+                    val z = (kotlin.math.round(zoomR * 10f) / 10f)
+                    val label = (if (z % 1f == 0f) z.toInt().toString() else z.toString()) + "×"
+                    Text(label, color = if (zoomed) Color.Black else Color.White, fontFamily = Mono, fontSize = if (label.length > 3) 10.sp else 12.sp, maxLines = 1)
                 }
                 RoundIcon({ torch = !torch }, torch, if (compact) 38.dp else 46.dp) {
                     Image(
