@@ -294,6 +294,7 @@ object QuickActions {
         QuickTile(key, name, { label }, icon, { false }, { c -> open(c, action, fallback); true })
 
     val tiles: List<QuickTile> = listOf(
+        QuickTile("qr", "QR-Scanner", { "QR" }, "qr", { false }, { c -> QrScanner.start(c); false }),
         QuickTile("torch", "Taschenlampe", { "LAMPE" }, "torch", { _torch.value }, { c -> toggleTorch(c); false }),
         QuickTile(
             "ringer", "Ton / Vibration / Stumm",
@@ -895,6 +896,18 @@ object QuickActions {
             r.forEach { c.drawArc(RectF(cx - it, cy - it, cx + it, cy + it), start, sweep, false, line) }
         }
         when (type) {
+            "qr" -> {
+                c.drawRoundRect(RectF(12f, 12f, 40f, 40f), 6f, 6f, line)
+                c.drawRoundRect(RectF(56f, 12f, 84f, 40f), 6f, 6f, line)
+                c.drawRoundRect(RectF(12f, 56f, 40f, 84f), 6f, 6f, line)
+                c.drawRoundRect(RectF(22f, 22f, 30f, 30f), 2f, 2f, fill)
+                c.drawRoundRect(RectF(66f, 22f, 74f, 30f), 2f, 2f, fill)
+                c.drawRoundRect(RectF(22f, 66f, 30f, 74f), 2f, 2f, fill)
+                c.drawRoundRect(RectF(56f, 56f, 66f, 66f), 2f, 2f, fill)
+                c.drawRoundRect(RectF(74f, 56f, 84f, 66f), 2f, 2f, fill)
+                c.drawRoundRect(RectF(56f, 74f, 66f, 84f), 2f, 2f, fill)
+                c.drawRoundRect(RectF(74f, 74f, 84f, 84f), 2f, 2f, fill)
+            }
             "torch" -> {
                 c.drawPath(poly(28f, 8f, 68f, 8f, 62f, 32f, 34f, 32f), fill)
                 c.drawRoundRect(RectF(34f, 36f, 62f, 88f), 8f, 8f, fill)
