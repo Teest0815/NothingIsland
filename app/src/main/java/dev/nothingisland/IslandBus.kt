@@ -431,7 +431,7 @@ object IslandBus {
 
     fun setQuick(value: Boolean) {
         _quick.value = value
-        if (value) { _calc.value = false; _note.value = false }
+        if (value) { _calc.value = false; _note.value = false; _qr.value = false }
     }
 
     /** Notiz-Pille. */
@@ -440,7 +440,7 @@ object IslandBus {
 
     fun setNote(value: Boolean) {
         _note.value = value
-        if (value) { _quick.value = false; _calc.value = false }
+        if (value) { _quick.value = false; _calc.value = false; _qr.value = false }
     }
 
     fun noteList(json: String): List<String> = runCatching {
@@ -479,7 +479,16 @@ object IslandBus {
 
     fun setCalc(value: Boolean) {
         _calc.value = value
-        if (value) { _quick.value = false; _note.value = false }
+        if (value) { _quick.value = false; _note.value = false; _qr.value = false }
+    }
+
+    /** QR-Scanner in der großen Pille (Viereck). */
+    private val _qr = MutableStateFlow(false)
+    val qr: StateFlow<Boolean> = _qr.asStateFlow()
+
+    fun setQr(value: Boolean) {
+        _qr.value = value
+        if (value) { _quick.value = false; _calc.value = false; _note.value = false; _expanded.value = false }
     }
 
     /** Meldung, auf die gerade direkt in der Island geantwortet wird. */
@@ -507,6 +516,7 @@ object IslandBus {
         _quick.value = false
         _calc.value = false
         _note.value = false
+        _qr.value = false
         _expanded.value = false
         if (_replyTarget.value != null) endReply()
     }
@@ -534,6 +544,7 @@ object IslandBus {
         _quick.value = false
         _calc.value = false
         _note.value = false
+        _qr.value = false
         _expanded.value = false
         removeOngoing("charge-detail")
         _pending.value = emptyList()

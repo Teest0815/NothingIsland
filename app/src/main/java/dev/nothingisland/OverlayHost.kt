@@ -265,7 +265,7 @@ class OverlayHost(
                     Intent.ACTION_SCREEN_OFF -> {
                         // Sofort und synchron unsichtbar machen: Compose zeichnet bei ausgeschaltetem Bildschirm keine
                         // Bilder mehr, die große Ansicht wäre sonst beim Aufwecken noch kurz zu sehen.
-                        bigAtLock = IslandBus.quick.value || IslandBus.calc.value || IslandBus.note.value ||
+                        bigAtLock = IslandBus.quick.value || IslandBus.calc.value || IslandBus.note.value || IslandBus.qr.value ||
                             IslandBus.expanded.value || IslandBus.current.value != null || IslandBus.replyTarget.value != null
                         // Fenster ganz entfernen: Bei ausgeschaltetem Bildschirm entstehen keine neuen Bilder, das letzte
                         // Bild (mit der großen Bubble) bliebe sonst beim Aufwecken kurz stehen.

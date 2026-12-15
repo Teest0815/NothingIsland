@@ -108,7 +108,7 @@ internal val Fg: Color get() = IslandTheme.fg
 internal val Bg: Color get() = IslandTheme.bg
 internal val Mono: FontFamily get() = IslandTheme.font
 
-internal enum class Mode { IDLE, COMPACT, MESSAGE, ALERT, EXPANDED, QUICK, CALC, NOTE }
+internal enum class Mode { IDLE, COMPACT, MESSAGE, ALERT, EXPANDED, QUICK, CALC, NOTE, QR }
 
 /** Reserve um die Pille, damit Überschwingen der Feder nicht abgeschnitten wird. */
 internal const val WINDOW_MARGIN = 24f
@@ -143,6 +143,7 @@ internal fun IslandHostBody() {
     val quick by IslandBus.quick.collectAsState()
     val calc by IslandBus.calc.collectAsState()
     val note by IslandBus.note.collectAsState()
+    val qr by IslandBus.qr.collectAsState()
     val replyingRaw by IslandBus.replyShown.collectAsState()
     val replyEv by IslandBus.replyTarget.collectAsState()
     val replying = replyingRaw && replyEv?.noteSink == null
@@ -237,6 +238,12 @@ internal fun IslandHostBody() {
         if (note) {
             delay(45_000)
             IslandBus.setNote(false)
+        }
+    }
+    LaunchedEffect(qr) {
+        if (qr) {
+            delay(90_000)
+            IslandBus.setQr(false)
         }
     }
     LaunchedEffect(calc, touch) {
@@ -379,6 +386,7 @@ internal fun IslandHostBody() {
     val topAlertOn = (rotE == 1 || rotE == 3) && s.landTopAlert
     val mode = when {
         alert != null && !topAlertOn -> Mode.ALERT
+        qr -> Mode.QR
         calc -> Mode.CALC
         note -> Mode.NOTE
         quick && s.quickPanel -> Mode.QUICK
@@ -465,7 +473,7 @@ internal fun IslandHostBody() {
     // Haptik: kurzes Vibrieren, wenn die Pille aufklappt.
     var prevMode by remember { mutableStateOf(mode) }
     LaunchedEffect(mode) {
-        val big = mode == Mode.ALERT || mode == Mode.EXPANDED || mode == Mode.QUICK || mode == Mode.CALC || mode == Mode.NOTE
+        val big = mode == Mode.ALERT || mode == Mode.EXPANDED || mode == Mode.QUICK || mode == Mode.CALC || mode == Mode.NOTE || mode == Mode.QR
         if (s.haptics && big && prevMode != mode) QuickActions.haptic(ctx, s.hapticLevel)
         prevMode = mode
     }
@@ -517,6 +525,8 @@ internal fun IslandHostBody() {
     val quickH = capH(quickBaseH * fsc)
     val calcH = capH((if (land) 330f else 292f) * fsc)
     val noteH = capH((if (land) 320f else 250f) * fsc)
+    // Scanner: ein Viereck (so breit wie hoch), im Querformat durch die Bildschirmhöhe begrenzt.
+    val qrSide = capH(minOf(bigW, (if (land) 300f else 320f) * fsc))
     val idleW = BASE_IDLE_W * sc * s.widthFactor
     val compactW = minOf(2f * BASE_COMPACT_SIDE * sc * s.widthFactor + gap, limit)
     val messageW = minOf(2f * BASE_MESSAGE_SIDE * sc * s.widthFactor + gap, limit)
@@ -532,6 +542,7 @@ internal fun IslandHostBody() {
         Mode.COMPACT -> compactW
         Mode.MESSAGE -> messageW
         Mode.ALERT -> alertW
+        Mode.QR -> qrSide
         else -> bigW
     }
     val targetH = if (vert) minOf(smallLen, shortDp - 12f) else when (mode) {
@@ -541,6 +552,7 @@ internal fun IslandHostBody() {
         Mode.QUICK -> quickH
         Mode.CALC -> calcH
         Mode.NOTE -> noteH
+        Mode.QR -> qrSide
     }
     val targetCorner = when (mode) {
         Mode.IDLE, Mode.COMPACT, Mode.MESSAGE -> smallH / 2f * s.smallRoundness
@@ -548,7 +560,7 @@ internal fun IslandHostBody() {
     }
 
     val motion = spring<Dp>(dampingRatio = 0.9f, stiffness = 500f)
-    val growing = mode == Mode.ALERT || mode == Mode.EXPANDED || mode == Mode.QUICK || mode == Mode.CALC || mode == Mode.NOTE
+    val growing = mode == Mode.ALERT || mode == Mode.EXPANDED || mode == Mode.QUICK || mode == Mode.CALC || mode == Mode.NOTE || mode == Mode.QR
     // Je größer die Pille, desto langsamer und ruhiger federt sie (sonst wirkt das Nachschwingen zu hektisch).
     val bigK = maxOf(fsc, bsc).coerceAtLeast(1f)
     val slow = (1f / bigK).coerceIn(0.5f, 1f)
@@ -572,7 +584,7 @@ internal fun IslandHostBody() {
         val was = lastMode
         lastMode = mode
         val small = mode == Mode.IDLE || mode == Mode.COMPACT || mode == Mode.MESSAGE
-        val big = was == Mode.ALERT || was == Mode.EXPANDED || was == Mode.QUICK || was == Mode.CALC || was == Mode.NOTE
+        val big = was == Mode.ALERT || was == Mode.EXPANDED || was == Mode.QUICK || was == Mode.CALC || was == Mode.NOTE || was == Mode.QR
         if (s.squashEntry && small && big && !skipSquash) {
             squashBounce = false
             squashHold = true
@@ -687,6 +699,7 @@ internal fun IslandHostBody() {
             Mode.QUICK -> IslandBus.setQuick(false)
             Mode.CALC -> IslandBus.setCalc(false)
             Mode.NOTE -> IslandBus.setNote(false)
+            Mode.QR -> IslandBus.setQr(false)
             Mode.MESSAGE -> lingering = null
             else -> Unit
         }
@@ -753,7 +766,7 @@ internal fun IslandHostBody() {
     val rowW = targetW + 2f * slotTarget
     // Einseitiges Aufgehen: Reihe an der festen Kante, bei Platzmangel in den Bildschirm geschoben.
     // Große Blasen bleiben mittig, nur die kleine Pille hängt an der Kamera-Kante.
-    val bigMode = mode == Mode.ALERT || mode == Mode.EXPANDED || mode == Mode.QUICK || mode == Mode.CALC || mode == Mode.NOTE
+    val bigMode = mode == Mode.ALERT || mode == Mode.EXPANDED || mode == Mode.QUICK || mode == Mode.CALC || mode == Mode.NOTE || mode == Mode.QR
     // Einseitig: große Blasen sind in der Bildschirmmitte (der Horizontal-Wert gilt nur für die kleine Pille).
     val centerX = if (dir == 0) sw / 2f + s.offsetX else sw / 2f
     val rowLeftScreen = when {
@@ -1196,7 +1209,7 @@ internal fun IslandHostBody() {
                         Mode.EXPANDED -> IslandBus.setExpanded(false)
                         Mode.IDLE -> if (s.quickPanel) IslandBus.setQuick(true)
                         Mode.QUICK -> IslandBus.setQuick(false)
-                        Mode.CALC, Mode.NOTE -> Unit
+                        Mode.CALC, Mode.NOTE, Mode.QR -> Unit
                     }
                 },
             contentAlignment = Alignment.Center,
@@ -1218,7 +1231,7 @@ internal fun IslandHostBody() {
                             sizeTransform = SizeTransform(clip = false) { _, _ -> snap<IntSize>() },
                         )
                     }
-                    if (targetState.first == Mode.QUICK || targetState.first == Mode.CALC || targetState.first == Mode.NOTE) {
+                    if (targetState.first == Mode.QUICK || targetState.first == Mode.CALC || targetState.first == Mode.NOTE || targetState.first == Mode.QR) {
                         // Schnellzugriff: Rahmen wächst zuerst, die Kacheln blenden danach einzeln ein.
                         return@AnimatedContent ContentTransform(
                             targetContentEnter = fadeIn(tween(140, delayMillis = 20)) +
@@ -1228,7 +1241,7 @@ internal fun IslandHostBody() {
                             sizeTransform = SizeTransform(clip = false) { _, _ -> snap<IntSize>() },
                         )
                     }
-                    if (initialState.first == Mode.QUICK || initialState.first == Mode.CALC || initialState.first == Mode.NOTE) {
+                    if (initialState.first == Mode.QUICK || initialState.first == Mode.CALC || initialState.first == Mode.NOTE || initialState.first == Mode.QR) {
                         return@AnimatedContent ContentTransform(
                             targetContentEnter = fadeIn(tween(150, delayMillis = 100)) +
                                 scaleIn(tween(240, delayMillis = 100, easing = FastOutSlowInEasing), initialScale = 0.9f),
@@ -1237,7 +1250,7 @@ internal fun IslandHostBody() {
                             sizeTransform = SizeTransform(clip = false) { _, _ -> snap<IntSize>() },
                         )
                     }
-                    val toBig = targetState.first == Mode.ALERT || targetState.first == Mode.EXPANDED || targetState.first == Mode.QUICK || targetState.first == Mode.CALC || targetState.first == Mode.NOTE
+                    val toBig = targetState.first == Mode.ALERT || targetState.first == Mode.EXPANDED || targetState.first == Mode.QUICK || targetState.first == Mode.CALC || targetState.first == Mode.NOTE || targetState.first == Mode.QR
                     val delay = if (toBig) 90 else 60
                     ContentTransform(
                         targetContentEnter = fadeIn(tween(200, delayMillis = delay)) +
@@ -1259,6 +1272,7 @@ internal fun IslandHostBody() {
                     Mode.IDLE -> if (land) IdleColumn(sc) else IdleDots(sc, camSide = s.expandDir, offsetX = if (s.expandDir == 0) 0f else (if (s.expandDir == 1) 1f else -1f) * (idleW / 2f - maxOf(gap / 2f, 15f * sc)))
                     Mode.NOTE -> NotePanel(s.notes, bsc, Modifier.requiredSize(bigW.dp, noteH.dp), onUsed = { touch++ })
                     Mode.CALC -> CalcPanel(bsc, Modifier.requiredSize(bigW.dp, calcH.dp)) { touch++ }
+                    Mode.QR -> QrPanel(Modifier.requiredSize(qrSide.dp, qrSide.dp), targetCorner.dp) { IslandBus.setQr(false) }
                     Mode.QUICK -> QuickPanel(quickPages, bsc, Modifier.requiredSize(bigW.dp, quickH.dp), { touch++ }, if (land) 2 else 4)
                     Mode.COMPACT -> shownCurrent?.let {
                         if (land) CompactColumn(it, sc, gap, s.equalizer, s.workoutMetric, Modifier.requiredSize(smallH.dp, targetH.dp))

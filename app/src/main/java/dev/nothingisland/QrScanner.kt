@@ -117,6 +117,15 @@ import java.util.concurrent.Executors
 /** Einstieg für die Aktion "QR-Scanner" (Schnellpanel, Doppeltippen, Nach unten ziehen). */
 object QrScanner {
     fun start(ctx: Context) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            IslandBus.setQr(true)
+            return
+        }
+        startActivity(ctx)
+    }
+
+    /** Vollbild-Scanner: nötig für die Kamera-Berechtigung und als Ausweich, falls die Kamera in der Island nicht startet. */
+    fun startActivity(ctx: Context) {
         runCatching {
             ctx.startActivity(
                 Intent(ctx, QrScannerActivity::class.java)
@@ -323,7 +332,7 @@ private fun ScannerScreen(onClose: () -> Unit) {
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (granted) ScannerContent(onClose) else PermissionScreen(asked, onClose) {
+        if (granted) ScannerContent(onClose, ctx as androidx.lifecycle.LifecycleOwner) else PermissionScreen(asked, onClose) {
             if (asked) {
                 runCatching {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -381,14 +390,14 @@ private fun QrButton(label: String, primary: Boolean, modifier: Modifier = Modif
 private fun QrButton(label: String, primary: Boolean, onClick: () -> Unit) = QrButton(label, primary, Modifier, onClick)
 
 @Composable
-private fun RoundIcon(onClick: () -> Unit, active: Boolean = false, content: @Composable () -> Unit) {
+private fun RoundIcon(onClick: () -> Unit, active: Boolean = false, size: androidx.compose.ui.unit.Dp = 46.dp, content: @Composable () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val sc by animateFloatAsState(if (pressed) 0.88f else 1f, spring(0.6f, 600f), label = "ri")
     Box(
         Modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
-            .size(46.dp)
+            .size(size)
             .clip(CircleShape)
             .background(if (active) Color.White else Color.Black.copy(alpha = 0.45f))
             .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
@@ -398,9 +407,14 @@ private fun RoundIcon(onClick: () -> Unit, active: Boolean = false, content: @Co
 }
 
 @Composable
-private fun ScannerContent(onClose: () -> Unit) {
+internal fun ScannerContent(
+    onClose: () -> Unit,
+    owner: androidx.lifecycle.LifecycleOwner,
+    compact: Boolean = false,
+    cornerDp: androidx.compose.ui.unit.Dp = 0.dp,
+    onFail: (() -> Unit)? = null,
+) {
     val ctx = LocalContext.current
-    val owner = ctx as androidx.lifecycle.LifecycleOwner
     val view = LocalView.current
     var scan by remember { mutableStateOf<Scan?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
@@ -433,8 +447,14 @@ private fun ScannerContent(onClose: () -> Unit) {
                 analysis.setAnalyzer(exec, analyzer)
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            }
+            }.onFailure { onFail?.invoke() }
         }, ContextCompat.getMainExecutor(ctx))
+    }
+    // In der Island: Zeigt die Kamera nach 3,5 s kein Bild (Android sperrt sie im Hintergrund), weicht der Scanner auf Vollbild aus.
+    LaunchedEffect(camera) {
+        if (camera == null || onFail == null) return@LaunchedEffect
+        delay(3500)
+        if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) onFail()
     }
     LaunchedEffect(torch, camera) { runCatching { camera?.cameraControl?.enableTorch(torch) } }
     LaunchedEffect(zoom2, camera) { runCatching { camera?.cameraControl?.setZoomRatio(if (zoom2) 2f else 1f) } }
@@ -446,7 +466,7 @@ private fun ScannerContent(onClose: () -> Unit) {
         0f, 1f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "swp",
     )
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().then(if (compact) Modifier.clip(RoundedCornerShape(cornerDp)) else Modifier)) {
         AndroidView(
             factory = { previewView },
             modifier = Modifier.fillMaxSize().pointerInput(camera) {
@@ -460,8 +480,8 @@ private fun ScannerContent(onClose: () -> Unit) {
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = androidx.compose.ui.platform.LocalDensity.current
-            val frameDp = minOf(maxWidth * 0.72f, 300.dp)
-            val cy = maxHeight * 0.42f
+            val frameDp = if (compact) minOf(maxWidth * 0.58f, 200.dp) else minOf(maxWidth * 0.72f, 300.dp)
+            val cy = maxHeight * (if (compact) 0.47f else 0.42f)
             Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
                 val fr = frameDp.toPx()
                 val shrink = 14.dp.toPx() * lock
@@ -469,13 +489,13 @@ private fun ScannerContent(onClose: () -> Unit) {
                 val side = fr - shrink + grow
                 val left = (size.width - side) / 2f
                 val top = cy.toPx() - side / 2f
-                val r = 26.dp.toPx()
+                val r = (if (compact) 20.dp else 26.dp).toPx()
                 drawRect(Color.Black.copy(alpha = (0.55f + 0.2f * lock) * intro.value))
                 drawRoundRect(Color.Transparent, Offset(left, top), GSize(side, side), CornerRadius(r), blendMode = BlendMode.Clear)
 
                 // Ecken
                 val col = lerp(Color.White, NothingRed, lock)
-                val len = 34.dp.toPx()
+                val len = (if (compact) 26.dp else 34.dp).toPx()
                 val sw = 4.dp.toPx()
                 val a = intro.value.coerceIn(0f, 1f)
                 fun corner(x: Float, y: Float, sx: Float, sy: Float) {
@@ -525,21 +545,21 @@ private fun ScannerContent(onClose: () -> Unit) {
                     }
                 }
             }
-            Text(
-                if (scan == null) "CODE IM RAHMEN AUSRICHTEN" else "CODE ERKANNT",
+            if (!compact || scan == null) Text(
+                if (scan == null) (if (compact) "CODE AUSRICHTEN" else "CODE IM RAHMEN AUSRICHTEN") else "CODE ERKANNT",
                 color = Color.White.copy(alpha = 0.85f * intro.value),
                 fontFamily = Mono, fontSize = 11.sp, letterSpacing = 2.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = cy + frameDp / 2 + 22.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = cy + frameDp / 2 + (if (compact) 12.dp else 22.dp)),
             )
         }
 
         // Obere Leiste
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().then(if (compact) Modifier else Modifier.statusBarsPadding()).padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundIcon(onClose) {
+            RoundIcon(onClose, size = if (compact) 38.dp else 46.dp) {
                 Canvas(Modifier.size(16.dp)) {
                     val s = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round)
                     drawLine(Color.White, Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = s.width, cap = StrokeCap.Round)
@@ -547,10 +567,10 @@ private fun ScannerContent(onClose: () -> Unit) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon({ zoom2 = !zoom2 }, zoom2) {
+                RoundIcon({ zoom2 = !zoom2 }, zoom2, if (compact) 38.dp else 46.dp) {
                     Text(if (zoom2) "2×" else "1×", color = if (zoom2) Color.Black else Color.White, fontFamily = Mono, fontSize = 12.sp)
                 }
-                RoundIcon({ torch = !torch }, torch) {
+                RoundIcon({ torch = !torch }, torch, if (compact) 38.dp else 46.dp) {
                     Image(
                         QuickActions.icon("torch"), null, Modifier.size(22.dp),
                         colorFilter = ColorFilter.tint(if (torch) Color.Black else Color.White),
@@ -560,30 +580,30 @@ private fun ScannerContent(onClose: () -> Unit) {
         }
 
         // Ergebnis-Karte
-        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxSize().then(if (compact) Modifier.padding(10.dp) else Modifier.navigationBarsPadding().padding(16.dp)), contentAlignment = Alignment.BottomCenter) {
             AnimatedVisibility(
                 visible = scan != null,
                 enter = slideInVertically(spring(0.7f, 380f)) { it + 80 } + fadeIn(tween(160)),
                 exit = slideOutVertically(tween(220)) { it + 80 } + fadeOut(tween(160)),
             ) {
-                scan?.let { s -> ResultCard(s, onAgain = { scan = null; analyzer.active = true }) }
+                scan?.let { s -> ResultCard(s, compact, onAgain = { scan = null; analyzer.active = true }) }
             }
         }
     }
 }
 
 @Composable
-private fun ResultCard(s: Scan, onAgain: () -> Unit) {
+private fun ResultCard(s: Scan, compact: Boolean, onAgain: () -> Unit) {
     val ctx = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp))
+            .clip(RoundedCornerShape(if (compact) 22.dp else 30.dp))
             .background(Color(0xFF0B0B0B))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(30.dp))
-            .padding(20.dp),
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(if (compact) 22.dp else 30.dp))
+            .padding(if (compact) 14.dp else 20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(NothingRed))
@@ -596,12 +616,12 @@ private fun ResultCard(s: Scan, onAgain: () -> Unit) {
             )
         }
         Spacer(10)
-        Text(s.headline, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(s.headline, color = Color.White, fontSize = if (compact) 18.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = if (compact) 2 else 3, overflow = TextOverflow.Ellipsis)
         if (s.sub != null) {
             Spacer(4)
-            Text(s.sub, color = TextGray, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text(s.sub, color = TextGray, fontSize = 13.sp, maxLines = if (compact) 2 else 4, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(18)
+        Spacer(if (compact) 12 else 18)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (s.primary != null && s.onPrimary != null) QrButton(s.primary, true, Modifier.weight(1.4f)) { s.onPrimary.invoke(ctx) }
             QrButton(if (copied) "KOPIERT" else "KOPIEREN", s.primary == null, Modifier.weight(1f)) {
@@ -609,7 +629,7 @@ private fun ResultCard(s: Scan, onAgain: () -> Unit) {
                 cm.setPrimaryClip(ClipData.newPlainText("QR-Code", s.raw))
                 copied = true
             }
-            QrButton("TEILEN", false, Modifier.weight(1f)) {
+            if (!compact) QrButton("TEILEN", false, Modifier.weight(1f)) {
                 runCatching {
                     ctx.startActivity(
                         Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s.raw), null)
@@ -618,5 +638,28 @@ private fun ResultCard(s: Scan, onAgain: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+private class PanelOwner : androidx.lifecycle.LifecycleOwner {
+    val reg = androidx.lifecycle.LifecycleRegistry(this)
+    override val lifecycle: androidx.lifecycle.Lifecycle get() = reg
+}
+
+/** QR-Scanner in der großen Island (Viereck). Kamera und Erkennung wie im Vollbild; bei Problemen öffnet sich der Vollbild-Scanner. */
+@Composable
+internal fun QrPanel(modifier: Modifier, cornerDp: androidx.compose.ui.unit.Dp, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val owner = remember { PanelOwner() }
+    DisposableEffect(owner) {
+        owner.reg.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        onDispose { owner.reg.currentState = androidx.lifecycle.Lifecycle.State.DESTROYED }
+    }
+    Box(modifier.clip(RoundedCornerShape(cornerDp)).background(Color.Black)) {
+        ScannerContent(
+            onClose = onClose, owner = owner, compact = true, cornerDp = cornerDp,
+            onFail = { onClose(); QrScanner.startActivity(ctx) },
+        )
     }
 }
