@@ -782,6 +782,44 @@ internal fun IslandHostBody() {
             (if (dir == 0) span / 2f - rowW / 2f else rowLeftScreen - winLeft) - 4f,
             topTarget - 4f, rowW + 8f, targetH + 8f,
         )
+        val grabOn = s.pullZone > 0 && !land && !noteReplyHidden && (mode == Mode.IDLE || mode == Mode.COMPACT) &&
+            (s.swipeUpAction.isNotEmpty() || s.swipeDownPause)
+        if (grabOn) IslandBus.setGrabRect(
+            (if (dir == 0) span / 2f - rowW / 2f else rowLeftScreen - winLeft) - 4f,
+            topTarget + targetH + 4f, rowW + 8f, s.pullZone.toFloat(),
+        ) else IslandBus.setGrabRect(0f, 0f, 0f, 0f)
+    }
+    // Wisch in der Zieh-Zone unter der Pille: dieselbe Dehnung und Funktion wie beim Ziehen an der Pille.
+    val pullTriggerPx = with(dens) { 22.dp.toPx() }
+    val pullMaxPx = with(dens) { 44.dp.toPx() }
+    val firePull: () -> Unit = {
+        if (s.haptics) QuickActions.haptic(ctx, 1)
+        val mc = curForSkip?.takeIf { it.kind == Kind.MEDIA }?.media
+        if (s.swipeDownPause && mode == Mode.COMPACT && mc != null) {
+            runCatching {
+                if (mc.playbackState?.state == PlaybackState.STATE_PLAYING) mc.transportControls.pause()
+                else mc.transportControls.play()
+            }
+        } else {
+            QuickActions.runAction(ctx, s.swipeUpAction)
+        }
+    }
+    val firePullNow by rememberUpdatedState(firePull)
+    val pullV by IslandBus.pull.collectAsState()
+    LaunchedEffect(pullV) {
+        if (pullV >= 0f) rubber = kotlin.math.tanh(pullV / (pullMaxPx * 1.4f))
+    }
+    val pullOver = pullV > pullTriggerPx
+    LaunchedEffect(pullOver) {
+        if (pullOver && s.haptics) QuickActions.haptic(ctx, 1)
+    }
+    LaunchedEffect(Unit) {
+        IslandBus.pullEnd.collect { total ->
+            val from = rubber
+            if (total > pullTriggerPx) firePullNow()
+            androidx.compose.animation.core.animate(from, 0f, animationSpec = spring(dampingRatio = 0.3f, stiffness = 700f)) { v, _ -> rubber = v }
+            rubber = 0f
+        }
     }
     // Eckenradius wird erst beim Zeichnen gelesen (Animation löst keine neue Komposition aus).
     val circleOn by remember { derivedStateOf { circleScale > 0.01f } }

@@ -203,6 +203,8 @@ data class IslandSettings(
     val pillIconMedia: Int = 0,
     /** Wischen nach oben auf der kleinen Pille: Kachel-Schlüssel, "panel" oder leer (aus). */
     val swipeUpAction: String = "",
+    /** Zieh-Zone unter der kleinen Pille in dp (0 = aus): Ein Wisch nach unten, der dort beginnt, zählt wie Ziehen an der Pille. */
+    val pullZone: Int = 0,
     /** Funktion für Doppeltippen auf die kleine Pille ("" = aus, sonst wie swipeUpAction). */
     val doubleTapAction: String = "",
     /** Zeitfenster in ms, in dem das zweite Tippen folgen muss. */
@@ -316,6 +318,30 @@ object IslandBus {
 
     /** Berührbarer Bereich (links, oben, Breite, Höhe) in dp relativ zum Overlay-Fenster. */
     val touchRect: StateFlow<FloatArray> = _touchRect.asStateFlow()
+
+    /** Zieh-Zone unter der kleinen Pille (Fensterkoordinaten in dp wie touchRect); Breite 0 = nicht aktiv. */
+    private val _grabRect = MutableStateFlow(floatArrayOf(0f, 0f, 0f, 0f))
+    val grabRect: StateFlow<FloatArray> = _grabRect.asStateFlow()
+
+    fun setGrabRect(left: Float, top: Float, width: Float, height: Float) {
+        val c = _grabRect.value
+        if (c[0] != left || c[1] != top || c[2] != width || c[3] != height) _grabRect.value = floatArrayOf(left, top, width, height)
+    }
+
+    /** Weg des Fingers in der Zieh-Zone in Pixel nach unten (-1 = kein Wisch aktiv). */
+    private val _pull = MutableStateFlow(-1f)
+    val pull: StateFlow<Float> = _pull.asStateFlow()
+    private val _pullEnd = kotlinx.coroutines.flow.MutableSharedFlow<Float>(extraBufferCapacity = 4)
+    val pullEnd: kotlinx.coroutines.flow.SharedFlow<Float> = _pullEnd
+
+    fun setPull(px: Float) { _pull.value = px }
+
+    /** Wisch beendet: meldet den Gesamtweg (oder -1 bei Abbruch). */
+    fun endPull(cancel: Boolean) {
+        val total = if (cancel) -1f else _pull.value
+        _pull.value = -1f
+        _pullEnd.tryEmit(total)
+    }
 
     private val _touchRect2 = MutableStateFlow(floatArrayOf(0f, 0f, 1f, 1f))
 
@@ -724,6 +750,7 @@ object IslandBus {
             otpCodes = p.getBoolean("otpCodes", d.otpCodes),
             pillIconMedia = p.getInt("pillIconMedia", d.pillIconMedia),
             swipeUpAction = p.getString("swipeUpAction", d.swipeUpAction) ?: d.swipeUpAction,
+            pullZone = p.getInt("pullZone", d.pullZone),
             doubleTapAction = p.getString("doubleTapAction", d.doubleTapAction) ?: d.doubleTapAction,
             doubleTapMs = p.getInt("doubleTapMs", d.doubleTapMs).coerceIn(60, 600),
             auddToken = p.getString("auddToken", d.auddToken) ?: "",
@@ -831,6 +858,7 @@ object IslandBus {
             .putBoolean("otpCodes", s.otpCodes)
             .putInt("pillIconMedia", s.pillIconMedia)
             .putString("swipeUpAction", s.swipeUpAction)
+            .putInt("pullZone", s.pullZone)
             .putString("doubleTapAction", s.doubleTapAction)
             .putInt("doubleTapMs", s.doubleTapMs)
             .putString("auddToken", s.auddToken)

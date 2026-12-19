@@ -954,6 +954,11 @@ class MainActivity : ComponentActivity() {
         )
         Text("Aktuell: $curName", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
         ToggleRow("Bei Musik pausiert/startet Nach-unten-Ziehen die Wiedergabe (statt der Funktion unten)", s.swipeDownPause) { c -> edit { it.copy(swipeDownPause = c) } }
+        Text(
+            "Öffnet sich beim Ziehen an der Pille stattdessen die Schnelleinstellungen von Android (z. B. Nothing Phone 3 mit Android 16), schalte die Zieh-Zone ein: Ein Wisch nach unten, der knapp unter der Pille beginnt, zählt dann wie Ziehen an der Pille. Der Streifen unter der Pille gehört dabei der Island, nicht der App darunter.",
+            color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+        )
+        SettingSlider("Zieh-Zone unter der Pille", if (s.pullZone == 0) "AUS" else "${s.pullZone} dp", s.pullZone.toFloat(), 0f..60f) { v -> edit { it.copy(pullZone = (v / 2f).roundToInt() * 2) } }
         fun set(k: String) = edit { it.copy(swipeUpAction = k) }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("AUS", cur.isEmpty()) { set("") }

@@ -71,6 +71,9 @@ class OverlayHost(
     private var owner: OverlayOwner? = null
     private var layoutJob: Job? = null
     private var touchView: View? = null
+    private var grabView: View? = null
+    private var grabParams: WindowManager.LayoutParams? = null
+    private var grabJob: Job? = null
     private var replyView: ComposeView? = null
     private var replyRot = -1
     private var replyScrim: View? = null
@@ -247,6 +250,32 @@ class OverlayHost(
             touchView2 = tv2
             touchParams2 = tp2
         }
+        // Zieh-Zone unter der kleinen Pille: ein Wisch, der hier beginnt, liegt unter dem Streifen, den das System für die
+        // Schnelleinstellungen nimmt, und wirkt wie Ziehen an der Pille.
+        val gv = View(context)
+        var gStart = 0f
+        gv.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { gStart = ev.rawY; IslandBus.setPull(0f) }
+                MotionEvent.ACTION_MOVE -> IslandBus.setPull((ev.rawY - gStart).coerceAtLeast(0f))
+                MotionEvent.ACTION_UP -> IslandBus.endPull(false)
+                MotionEvent.ACTION_CANCEL -> IslandBus.endPull(true)
+            }
+            true
+        }
+        val gp = WindowManager.LayoutParams(
+            1, 1, windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        if (runCatching { wm.addView(gv, gp) }.isSuccess) {
+            grabView = gv
+            grabParams = gp
+        }
         val pv = View(context)
         val pp = WindowManager.LayoutParams(
             1, 1, windowType,
@@ -333,6 +362,10 @@ class OverlayHost(
         }
         dmgr.registerDisplayListener(dl, android.os.Handler(android.os.Looper.getMainLooper()))
         displayListener = dl
+        grabJob = scope.launch {
+            combine(IslandBus.grabRect, IslandBus.settings, IslandBus.rotation) { r, _, _ -> r }
+                .collect { applyGrab(it) }
+        }
         layoutJob = scope.launch {
             combine(IslandBus.settings, IslandBus.windowSize, IslandBus.touchRect, IslandBus.rotation, IslandBus.touchRect2) { st, size, r, rot, r2 -> arrayOf(st, size, r, rot, r2) }
                 .collect { a ->
@@ -357,6 +390,11 @@ class OverlayHost(
         removeReply()
         layoutJob?.cancel()
         layoutJob = null
+        grabJob?.cancel()
+        grabJob = null
+        grabView?.let { v -> runCatching { windowManager?.removeView(v) } }
+        grabView = null
+        grabParams = null
         displayListener?.let { l -> runCatching { (context.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).unregisterDisplayListener(l) } }
         displayListener = null
         lockReceiver?.let { r -> runCatching { context.unregisterReceiver(r) } }
@@ -595,6 +633,22 @@ class OverlayHost(
         runCatching { windowManager?.updateViewLayout(tv, tp) }
     }
 
+    private fun applyGrab(r: FloatArray) {
+        val gp = grabParams ?: return
+        val gv = grabView ?: return
+        val p = params ?: return
+        val d = context.resources.displayMetrics.density
+        val active = r[2] > 1f && r[3] > 1f && !(IslandBus.rotation.value == 1 || IslandBus.rotation.value == 3)
+        gp.x = p.x + (r[0] * d).toInt()
+        gp.y = p.y + (r[1] * d).toInt()
+        gp.width = (r[2] * d).toInt().coerceAtLeast(1)
+        gp.height = (r[3] * d).toInt().coerceAtLeast(1)
+        val locked = (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true && !IslandBus.settings.value.lockTouch
+        gp.flags = if (!active || locked) gp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        else gp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        runCatching { windowManager?.updateViewLayout(gv, gp) }
+    }
+
     private fun applyLayout(s: IslandSettings, size: Triple<Float, Float, Float>, r: FloatArray, rot: Int, r2: FloatArray) {
         val p = params ?: return
         val v = overlay ?: return
@@ -648,5 +702,6 @@ class OverlayHost(
             else tp2.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             runCatching { windowManager?.updateViewLayout(tv2, tp2) }
         }
+        applyGrab(IslandBus.grabRect.value)
     }
 }
