@@ -254,11 +254,24 @@ class OverlayHost(
         // Schnelleinstellungen nimmt, und wirkt wie Ziehen an der Pille.
         val gv = View(context)
         var gStart = 0f
+        var gStartX = 0f
+        var gTime = 0L
+        var gMoved = false
         gv.setOnTouchListener { _, ev ->
+            val slop = 8f * context.resources.displayMetrics.density
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { gStart = ev.rawY; IslandBus.setPull(0f) }
-                MotionEvent.ACTION_MOVE -> IslandBus.setPull((ev.rawY - gStart).coerceAtLeast(0f))
-                MotionEvent.ACTION_UP -> IslandBus.endPull(false)
+                MotionEvent.ACTION_DOWN -> { gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMoved = false; IslandBus.setPull(0f) }
+                MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(ev.rawY - gStart) > slop || kotlin.math.abs(ev.rawX - gStartX) > slop) gMoved = true
+                    IslandBus.setPull((ev.rawY - gStart).coerceAtLeast(0f))
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!gMoved && ev.eventTime - gTime < 350L) {
+                        // Kurzes Tippen: Island nimmt nichts, der Tipp geht an die App darunter.
+                        IslandBus.endPull(true)
+                        passTap(gStartX, gStart)
+                    } else IslandBus.endPull(false)
+                }
                 MotionEvent.ACTION_CANCEL -> IslandBus.endPull(true)
             }
             true
@@ -631,6 +644,34 @@ class OverlayHost(
         tp.flags = if (locked) tp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         else tp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         runCatching { windowManager?.updateViewLayout(tv, tp) }
+    }
+
+    /**
+     * Gibt einen Tipp in der Zieh-Zone an die App darunter weiter: Das Zonen-Fenster wird kurz berührungslos, dann
+     * führt der Barrierefreiheits-Dienst den Tipp an derselben Stelle aus. Ohne diesen Dienst geht der Tipp verloren.
+     */
+    private fun passTap(x: Float, y: Float) {
+        val svc = context as? android.accessibilityservice.AccessibilityService ?: return
+        val gp = grabParams ?: return
+        val gv = grabView ?: return
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val restore = Runnable { applyGrab(IslandBus.grabRect.value) }
+        gp.flags = gp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { windowManager?.updateViewLayout(gv, gp) }
+        handler.postDelayed({
+            val path = android.graphics.Path().apply { moveTo(x, y) }
+            val gesture = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 50L))
+                .build()
+            val ok = runCatching {
+                svc.dispatchGesture(gesture, object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { handler.post(restore) }
+                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { handler.post(restore) }
+                }, null)
+            }.getOrDefault(false)
+            if (!ok) handler.post(restore)
+            handler.postDelayed(restore, 700)
+        }, 40)
     }
 
     private fun applyGrab(r: FloatArray) {
