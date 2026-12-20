@@ -256,21 +256,33 @@ class OverlayHost(
         var gStart = 0f
         var gStartX = 0f
         var gTime = 0L
-        var gMoved = false
+        var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 an die App darunter weitergeben
         gv.setOnTouchListener { _, ev ->
             val slop = 8f * context.resources.displayMetrics.density
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMoved = false; IslandBus.setPull(0f) }
+                MotionEvent.ACTION_DOWN -> { gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0; IslandBus.setPull(0f) }
                 MotionEvent.ACTION_MOVE -> {
-                    if (kotlin.math.abs(ev.rawY - gStart) > slop || kotlin.math.abs(ev.rawX - gStartX) > slop) gMoved = true
-                    IslandBus.setPull((ev.rawY - gStart).coerceAtLeast(0f))
+                    val dx = ev.rawX - gStartX
+                    val dy = ev.rawY - gStart
+                    // Erst beim ersten deutlichen Weg entscheiden: nach unten = Island, seitwärts oder nach oben = App.
+                    if (gMode == 0 && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) gMode = if (dy > kotlin.math.abs(dx)) 1 else 2
+                    if (gMode == 1) IslandBus.setPull(dy.coerceAtLeast(0f))
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!gMoved && ev.eventTime - gTime < 350L) {
-                        // Kurzes Tippen: Island nimmt nichts, der Tipp geht an die App darunter.
-                        IslandBus.endPull(true)
-                        passTap(gStartX, gStart)
-                    } else IslandBus.endPull(false)
+                    val held = ev.eventTime - gTime
+                    when (gMode) {
+                        1 -> IslandBus.endPull(false)
+                        2 -> {
+                            // Wisch zur Seite oder nach oben: wird nach dem Loslassen an der Stelle der App wiederholt.
+                            IslandBus.endPull(true)
+                            passGesture(gStartX, gStart, ev.rawX, ev.rawY, held.coerceIn(80L, 500L))
+                        }
+                        else -> {
+                            // Tippen oder Halten: geht an die App darunter.
+                            IslandBus.endPull(true)
+                            passGesture(gStartX, gStart, gStartX, gStart, held.coerceIn(50L, 1500L))
+                        }
+                    }
                 }
                 MotionEvent.ACTION_CANCEL -> IslandBus.endPull(true)
             }
@@ -647,10 +659,10 @@ class OverlayHost(
     }
 
     /**
-     * Gibt einen Tipp in der Zieh-Zone an die App darunter weiter: Das Zonen-Fenster wird kurz berührungslos, dann
-     * führt der Barrierefreiheits-Dienst den Tipp an derselben Stelle aus. Ohne diesen Dienst geht der Tipp verloren.
+     * Gibt eine Geste in der Zieh-Zone (Tippen, Halten, Wischen zur Seite oder nach oben) an die App darunter weiter:
+     * Das Zonen-Fenster wird kurz berührungslos, dann führt der Barrierefreiheits-Dienst die Geste aus. Ohne diesen Dienst geht der Tipp verloren.
      */
-    private fun passTap(x: Float, y: Float) {
+    private fun passGesture(x: Float, y: Float, x2: Float, y2: Float, dur: Long) {
         val svc = context as? android.accessibilityservice.AccessibilityService ?: return
         val gp = grabParams ?: return
         val gv = grabView ?: return
@@ -659,9 +671,12 @@ class OverlayHost(
         gp.flags = gp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { windowManager?.updateViewLayout(gv, gp) }
         handler.postDelayed({
-            val path = android.graphics.Path().apply { moveTo(x, y) }
+            val path = android.graphics.Path().apply {
+                moveTo(x, y)
+                if (x2 != x || y2 != y) lineTo(x2, y2)
+            }
             val gesture = android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 50L))
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur))
                 .build()
             val ok = runCatching {
                 svc.dispatchGesture(gesture, object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
@@ -670,7 +685,7 @@ class OverlayHost(
                 }, null)
             }.getOrDefault(false)
             if (!ok) handler.post(restore)
-            handler.postDelayed(restore, 700)
+            handler.postDelayed(restore, dur + 700)
         }, 40)
     }
 
