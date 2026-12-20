@@ -259,6 +259,7 @@ class OverlayHost(
         var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 wird live an die App darunter weitergegeben
         var gLastX = 0f
         var gLastY = 0f
+        var vt: android.view.VelocityTracker? = null
         val holdStart = Runnable {
             // Langes Halten ohne Bewegung: ab jetzt Weitergabe (die App sieht ein langes Drücken).
             if (gMode == 0) { gMode = 2; IslandBus.endPull(true); startForward(gStartX, gStart, gLastX, gLastY) }
@@ -267,6 +268,8 @@ class OverlayHost(
             val slop = 8f * context.resources.displayMetrics.density
             gLastX = ev.rawX
             gLastY = ev.rawY
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) { vt?.recycle(); vt = android.view.VelocityTracker.obtain() }
+            vt?.addMovement(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0
@@ -290,7 +293,10 @@ class OverlayHost(
                     gHandler.removeCallbacks(holdStart)
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
-                        2 -> fwdEnd(ev.rawX, ev.rawY)
+                        2 -> {
+                            vt?.computeCurrentVelocity(1000)
+                            fwdEnd(ev.rawX, ev.rawY, vt?.xVelocity ?: 0f, vt?.yVelocity ?: 0f)
+                        }
                         else -> {
                             // Kurzes Tippen: Island nimmt nichts, der Tipp geht an die App darunter.
                             IslandBus.endPull(true)
@@ -300,7 +306,7 @@ class OverlayHost(
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     gHandler.removeCallbacks(holdStart)
-                    if (gMode == 2) fwdEnd(ev.rawX, ev.rawY) else IslandBus.endPull(true)
+                    if (gMode == 2) fwdEnd(ev.rawX, ev.rawY, 0f, 0f) else IslandBus.endPull(true)
                 }
             }
             true
@@ -686,6 +692,9 @@ class OverlayHost(
     private var fwdPendX = 0f
     private var fwdPendY = 0f
     private var fwdLastTime = 0L
+    private var fwdSentFinal = false
+    private var fwdVx = 0f
+    private var fwdVy = 0f
 
     private fun a11y() = context as? android.accessibilityservice.AccessibilityService
 
@@ -703,7 +712,7 @@ class OverlayHost(
      */
     private fun startForward(sx: Float, sy: Float, cx: Float, cy: Float) {
         if (a11y() == null) return
-        fwd = true; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null
+        fwd = true; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false; fwdVx = 0f; fwdVy = 0f
         fwdLastX = sx; fwdLastY = sy; fwdPendX = cx; fwdPendY = cy
         fwdLastTime = android.os.SystemClock.uptimeMillis()
         shrinkGrab()
@@ -717,9 +726,10 @@ class OverlayHost(
         pumpForward()
     }
 
-    private fun fwdEnd(x: Float, y: Float) {
+    private fun fwdEnd(x: Float, y: Float, vx: Float, vy: Float) {
         if (!fwd) { IslandBus.endPull(true); return }
         fwdPendX = x; fwdPendY = y
+        fwdVx = vx; fwdVy = vy
         fwdFinished = true
         pumpForward()
     }
@@ -728,12 +738,18 @@ class OverlayHost(
         val svc = a11y() ?: return
         if (!fwd || !fwdReady || fwdInFlight) return
         val now = android.os.SystemClock.uptimeMillis()
-        val dur = (now - fwdLastTime).coerceIn(16L, 120L)
+        var dur = (now - fwdLastTime).coerceIn(16L, 120L)
+        if (fwdFinished && kotlin.math.hypot(fwdVx, fwdVy) > 400f) dur = dur.coerceAtMost(60L).coerceAtLeast(30L)
+        val more = !fwdFinished
+        // Letzter Schritt: dem Wisch den Schwung des Fingers mitgeben, damit die App wie bei einem echten Wisch weiterrollt.
+        val speed = kotlin.math.hypot(fwdVx, fwdVy)
+        val flick = !more && speed > 400f
+        val endX = if (flick) fwdPendX + fwdVx * 0.03f else fwdPendX
+        val endY = if (flick) fwdPendY + fwdVy * 0.03f else fwdPendY
         val path = android.graphics.Path().apply {
             moveTo(fwdLastX, fwdLastY)
-            if (fwdPendX != fwdLastX || fwdPendY != fwdLastY) lineTo(fwdPendX, fwdPendY)
+            if (endX != fwdLastX || endY != fwdLastY) lineTo(endX, endY)
         }
-        val more = !fwdFinished
         val prev = fwdStroke
         val stroke = runCatching {
             if (prev == null) android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur, more)
@@ -741,7 +757,8 @@ class OverlayHost(
         }.getOrNull()
         if (stroke == null) { endForward(); return }
         fwdStroke = stroke
-        fwdLastX = fwdPendX; fwdLastY = fwdPendY; fwdLastTime = now
+        fwdLastX = endX; fwdLastY = endY; fwdLastTime = now
+        if (!more) fwdSentFinal = true
         fwdInFlight = true
         val ok = runCatching {
             svc.dispatchGesture(
@@ -758,11 +775,12 @@ class OverlayHost(
     private fun fwdDone() {
         fwdInFlight = false
         if (!fwd) return
-        if (fwdFinished) endForward() else pumpForward()
+        // Erst beenden, wenn der abschließende Strich (ohne Fortsetzung) wirklich gesendet und fertig ist.
+        if (fwdFinished && fwdSentFinal) endForward() else pumpForward()
     }
 
     private fun endForward() {
-        fwd = false; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null
+        fwd = false; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false
         gHandler.removeCallbacksAndMessages(null)
         IslandBus.endPull(true)
         applyGrab(IslandBus.grabRect.value)
