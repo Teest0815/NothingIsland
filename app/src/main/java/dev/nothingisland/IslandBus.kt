@@ -328,6 +328,17 @@ object IslandBus {
         if (c[0] != left || c[1] != top || c[2] != width || c[3] != height) _grabRect.value = floatArrayOf(left, top, width, height)
     }
 
+    /** Diagnose der Zieh-Zone: die letzten Ereignisse (Zeit, Text), neueste zuletzt. */
+    private val _zoneLog = MutableStateFlow<List<String>>(emptyList())
+    val zoneLog: StateFlow<List<String>> = _zoneLog.asStateFlow()
+
+    fun zlog(msg: String) {
+        val ts = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.GERMANY).format(java.util.Date())
+        _zoneLog.value = (_zoneLog.value + "$ts $msg").takeLast(16)
+    }
+
+    fun clearZlog() { _zoneLog.value = emptyList() }
+
     /** Weg des Fingers in der Zieh-Zone in Pixel nach unten (-1 = kein Wisch aktiv). */
     private val _pull = MutableStateFlow(-1f)
     val pull: StateFlow<Float> = _pull.asStateFlow()

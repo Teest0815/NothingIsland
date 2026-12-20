@@ -958,6 +958,17 @@ class MainActivity : ComponentActivity() {
             "Öffnet sich beim Ziehen an der Pille stattdessen die Schnelleinstellungen von Android (z. B. Nothing Phone 3 mit Android 16), schalte die Zieh-Zone ein: Ein Wisch nach unten, der knapp unter der Pille beginnt, zählt dann wie Ziehen an der Pille. Tippen, Halten und Wischen zur Seite oder nach oben im Streifen folgen live der App darunter (das braucht den Barrierefreiheits-Dienst; nach dem Update ihn einmal aus- und wieder einschalten). Nur Wischen nach unten gehört der Island.",
             color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
         )
+        val zlog by IslandBus.zoneLog.collectAsState()
+        if (s.pullZone > 0) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("DIAGNOSE (letzte Wische in der Zone)", color = Muted, fontSize = 11.sp, fontFamily = Mono)
+                Text("LEEREN", color = AppAccent, fontSize = 11.sp, fontFamily = Mono, modifier = Modifier.clickable { IslandBus.clearZlog() }.padding(6.dp))
+            }
+            Text(
+                if (zlog.isEmpty()) "Noch nichts aufgezeichnet." else zlog.joinToString("\n"),
+                color = Muted, fontSize = 10.sp, fontFamily = Mono, modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
         SettingSlider("Zieh-Zone unter der Pille", if (s.pullZone == 0) "AUS" else "${s.pullZone} dp", s.pullZone.toFloat(), 0f..60f) { v -> edit { it.copy(pullZone = (v / 2f).roundToInt() * 2) } }
         fun set(k: String) = edit { it.copy(swipeUpAction = k) }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

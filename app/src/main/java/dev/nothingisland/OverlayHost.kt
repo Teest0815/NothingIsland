@@ -263,6 +263,7 @@ class OverlayHost(
         val sX = FloatArray(10)
         val sY = FloatArray(10)
         var sN = 0
+        var gMoves = 0
         val holdStart = Runnable {
             // Langes Halten ohne Bewegung: ab jetzt Weitergabe (die App sieht ein langes Drücken).
             if (gMode == 0) { gMode = 2; IslandBus.endPull(true); startForward(gStartX, gStart, gLastX, gLastY) }
@@ -279,10 +280,13 @@ class OverlayHost(
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0
+                    gMoves = 0
+                    IslandBus.zlog("DOWN x=${ev.rawX.toInt()} y=${ev.rawY.toInt()}")
                     IslandBus.setPull(0f)
                     gHandler.removeCallbacks(holdStart)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    gMoves++
                     val dx = ev.rawX - gStartX
                     val dy = ev.rawY - gStart
                     // Erst beim ersten deutlichen Weg entscheiden: nach unten = Island, seitwärts oder nach oben = App.
@@ -297,6 +301,7 @@ class OverlayHost(
                         if (down && far) gMode = 1
                         else if (other && (far || dy < 0f || ax > ay * 2f)) gMode = 2
                         else if (veryFar) gMode = if (dy > ax) 1 else 2
+                        if (gMode != 0) IslandBus.zlog((if (gMode == 1) "Entscheidung: Ziehen nach unten" else "Entscheidung: weitergeben") + " dx=${dx.toInt()} dy=${dy.toInt()}")
                         if (gMode == 2) { IslandBus.endPull(true); startForward(gStartX, gStart, ev.rawX, ev.rawY) }
                     }
                     if (gMode == 1) IslandBus.setPull(dy.coerceAtLeast(0f))
@@ -304,6 +309,7 @@ class OverlayHost(
                 }
                 MotionEvent.ACTION_UP -> {
                     gHandler.removeCallbacks(holdStart)
+                    IslandBus.zlog("UP modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
                         2 -> {
@@ -331,6 +337,7 @@ class OverlayHost(
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     gHandler.removeCallbacks(holdStart)
+                    IslandBus.zlog("CANCEL (vom System) modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
                     if (gMode == 2) fwdEnd(ev.rawX, ev.rawY, 0f, 0f) else IslandBus.endPull(true)
                 }
             }
@@ -718,6 +725,7 @@ class OverlayHost(
     private var fwdPendY = 0f
     private var fwdLastTime = 0L
     private var fwdSentFinal = false
+    private var fwdChunk = 0
     private var fwdVx = 0f
     private var fwdVy = 0f
 
@@ -737,11 +745,12 @@ class OverlayHost(
      */
     private fun startForward(sx: Float, sy: Float, cx: Float, cy: Float) {
         if (a11y() == null) return
-        fwd = true; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false; fwdVx = 0f; fwdVy = 0f
+        fwd = true; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false; fwdVx = 0f; fwdVy = 0f; fwdChunk = 0
         fwdLastX = sx; fwdLastY = sy; fwdPendX = cx; fwdPendY = cy
         fwdLastTime = android.os.SystemClock.uptimeMillis()
         val gv = grabView
-        val ready = Runnable { if (fwd && !fwdReady) { fwdReady = true; pumpForward() } }
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val ready = Runnable { if (fwd && !fwdReady) { fwdReady = true; IslandBus.zlog("bereit nach ${android.os.SystemClock.uptimeMillis() - t0}ms"); pumpForward() } }
         if (gv != null) {
             // Erst loslegen, wenn Android die kleine Fenstergröße übernommen hat (sonst trifft der erste Strich das eigene Fenster).
             gv.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
@@ -790,21 +799,24 @@ class OverlayHost(
             if (prev == null) android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur, more)
             else prev.continueStroke(path, 0L, dur, more)
         }.getOrNull()
-        if (stroke == null) { endForward(); return }
+        if (stroke == null) { IslandBus.zlog("Strich konnte nicht fortgesetzt werden"); endForward(); return }
         fwdStroke = stroke
         fwdLastX = endX; fwdLastY = endY; fwdLastTime = now
         if (!more) fwdSentFinal = true
         fwdInFlight = true
+        fwdChunk++
+        val cn = fwdChunk
+        IslandBus.zlog("Schritt $cn dauer=${dur}ms weiter=$more ${if (flick) "mit Schwung" else ""}")
         val ok = runCatching {
             svc.dispatchGesture(
                 android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build(),
                 object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
-                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post { fwdDone() } }
-                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post { fwdDone() } }
+                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post { IslandBus.zlog("Schritt $cn fertig"); fwdDone() } }
+                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post { IslandBus.zlog("Schritt $cn ABGEBROCHEN"); fwdDone() } }
                 }, null,
             )
         }.getOrDefault(false)
-        if (!ok) { fwdInFlight = false; endForward() }
+        if (!ok) { IslandBus.zlog("Schritt $cn: dispatchGesture abgelehnt"); fwdInFlight = false; endForward() }
     }
 
     private fun fwdDone() {
@@ -815,6 +827,7 @@ class OverlayHost(
     }
 
     private fun endForward() {
+        IslandBus.zlog("Ende der Weitergabe nach $fwdChunk Schritten")
         fwd = false; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false
         gHandler.removeCallbacksAndMessages(null)
         IslandBus.endPull(true)
