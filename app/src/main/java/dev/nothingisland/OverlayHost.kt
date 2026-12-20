@@ -281,16 +281,23 @@ class OverlayHost(
                     gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0
                     IslandBus.setPull(0f)
                     gHandler.removeCallbacks(holdStart)
-                    gHandler.postDelayed(holdStart, 380L)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - gStartX
                     val dy = ev.rawY - gStart
                     // Erst beim ersten deutlichen Weg entscheiden: nach unten = Island, seitwärts oder nach oben = App.
-                    if (gMode == 0 && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) {
-                        gHandler.removeCallbacks(holdStart)
-                        if (dy > kotlin.math.abs(dx)) gMode = 1
-                        else { gMode = 2; IslandBus.endPull(true); startForward(gStartX, gStart, ev.rawX, ev.rawY) }
+                    val ax = kotlin.math.abs(dx)
+                    val ay = kotlin.math.abs(dy)
+                    if (gMode == 0 && (ax > slop || ay > slop)) {
+                        // Langsame Wische zittern anfangs: Nach unten nur bei klar senkrechtem Weg, sonst erst bei mehr Weg entscheiden.
+                        val far = maxOf(ax, ay) > slop * 2.5f
+                        val down = dy > 0f && dy > ax * 2f
+                        val other = dy < 0f || ax > ay * 2f || (far && ax >= dy)
+                        val veryFar = maxOf(ax, ay) > slop * 5f
+                        if (down && far) gMode = 1
+                        else if (other && (far || dy < 0f || ax > ay * 2f)) gMode = 2
+                        else if (veryFar) gMode = if (dy > ax) 1 else 2
+                        if (gMode == 2) { IslandBus.endPull(true); startForward(gStartX, gStart, ev.rawX, ev.rawY) }
                     }
                     if (gMode == 1) IslandBus.setPull(dy.coerceAtLeast(0f))
                     else if (gMode == 2) fwdMove(ev.rawX, ev.rawY)
@@ -318,7 +325,7 @@ class OverlayHost(
                         else -> {
                             // Kurzes Tippen: Island nimmt nichts, der Tipp geht an die App darunter.
                             IslandBus.endPull(true)
-                            passTap(gStartX, gStart)
+                            passTap(gStartX, gStart, if (ev.eventTime - gTime < 350L) 30L else (ev.eventTime - gTime).coerceAtMost(1500L))
                         }
                     }
                 }
@@ -815,7 +822,7 @@ class OverlayHost(
     }
 
     /** Kurzer Tipp in der Zieh-Zone: Fenster kurz berührungslos, dann tippt der Dienst an derselben Stelle. */
-    private fun passTap(x: Float, y: Float) {
+    private fun passTap(x: Float, y: Float, dur: Long = 30L) {
         val svc = a11y() ?: return
         val gp = grabParams ?: return
         val gv = grabView ?: return
@@ -825,7 +832,7 @@ class OverlayHost(
         gHandler.postDelayed({
             val path = android.graphics.Path().apply { moveTo(x, y) }
             val gesture = android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 30L))
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur))
                 .build()
             val ok = runCatching {
                 svc.dispatchGesture(gesture, object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
@@ -834,7 +841,7 @@ class OverlayHost(
                 }, null)
             }.getOrDefault(false)
             if (!ok) gHandler.post(restore)
-            gHandler.postDelayed(restore, 600)
+            gHandler.postDelayed(restore, 600 + dur)
         }, 25L)
     }
 
