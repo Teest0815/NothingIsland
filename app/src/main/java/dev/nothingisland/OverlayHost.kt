@@ -259,7 +259,10 @@ class OverlayHost(
         var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 wird live an die App darunter weitergegeben
         var gLastX = 0f
         var gLastY = 0f
-        var vt: android.view.VelocityTracker? = null
+        val sT = LongArray(10)
+        val sX = FloatArray(10)
+        val sY = FloatArray(10)
+        var sN = 0
         val holdStart = Runnable {
             // Langes Halten ohne Bewegung: ab jetzt Weitergabe (die App sieht ein langes Drücken).
             if (gMode == 0) { gMode = 2; IslandBus.endPull(true); startForward(gStartX, gStart, gLastX, gLastY) }
@@ -268,8 +271,11 @@ class OverlayHost(
             val slop = 8f * context.resources.displayMetrics.density
             gLastX = ev.rawX
             gLastY = ev.rawY
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) { vt?.recycle(); vt = android.view.VelocityTracker.obtain() }
-            vt?.addMovement(ev)
+            // Die Fensterkoordinaten springen, sobald das Fenster verkleinert wird: Geschwindigkeit nur aus Bildschirmkoordinaten.
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) sN = 0
+            val si = sN % 10
+            sT[si] = ev.eventTime; sX[si] = ev.rawX; sY[si] = ev.rawY
+            sN++
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0
@@ -294,8 +300,20 @@ class OverlayHost(
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
                         2 -> {
-                            vt?.computeCurrentVelocity(1000)
-                            fwdEnd(ev.rawX, ev.rawY, vt?.xVelocity ?: 0f, vt?.yVelocity ?: 0f)
+                            var vx = 0f
+                            var vy = 0f
+                            val cnt = minOf(sN, 10)
+                            var best = -1
+                            for (k in 1 until cnt) {
+                                val idx = ((sN - 1 - k) % 10 + 10) % 10
+                                if (ev.eventTime - sT[idx] <= 90L) best = idx else break
+                            }
+                            if (best >= 0) {
+                                val last = (sN - 1) % 10
+                                val dt = (sT[last] - sT[best]).toFloat()
+                                if (dt >= 8f) { vx = (sX[last] - sX[best]) / dt * 1000f; vy = (sY[last] - sY[best]) / dt * 1000f }
+                            }
+                            fwdEnd(ev.rawX, ev.rawY, vx, vy)
                         }
                         else -> {
                             // Kurzes Tippen: Island nimmt nichts, der Tipp geht an die App darunter.
@@ -715,8 +733,18 @@ class OverlayHost(
         fwd = true; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false; fwdVx = 0f; fwdVy = 0f
         fwdLastX = sx; fwdLastY = sy; fwdPendX = cx; fwdPendY = cy
         fwdLastTime = android.os.SystemClock.uptimeMillis()
+        val gv = grabView
+        val ready = Runnable { if (fwd && !fwdReady) { fwdReady = true; pumpForward() } }
+        if (gv != null) {
+            // Erst loslegen, wenn Android die kleine Fenstergröße übernommen hat (sonst trifft der erste Strich das eigene Fenster).
+            gv.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View?, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or2: Int, ob: Int) {
+                    if (r - l <= 2) { gv.removeOnLayoutChangeListener(this); gHandler.post(ready) }
+                }
+            })
+        }
         shrinkGrab()
-        gHandler.postDelayed({ if (fwd) { fwdReady = true; pumpForward() } }, 30L)
+        gHandler.postDelayed(ready, 120L)
         gHandler.postDelayed({ if (fwd) endForward() }, 8000L)
     }
 
