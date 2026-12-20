@@ -256,35 +256,52 @@ class OverlayHost(
         var gStart = 0f
         var gStartX = 0f
         var gTime = 0L
-        var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 an die App darunter weitergeben
+        var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 wird live an die App darunter weitergegeben
+        var gLastX = 0f
+        var gLastY = 0f
+        val holdStart = Runnable {
+            // Langes Halten ohne Bewegung: ab jetzt Weitergabe (die App sieht ein langes Drücken).
+            if (gMode == 0) { gMode = 2; IslandBus.endPull(true); startForward(gStartX, gStart, gLastX, gLastY) }
+        }
         gv.setOnTouchListener { _, ev ->
             val slop = 8f * context.resources.displayMetrics.density
+            gLastX = ev.rawX
+            gLastY = ev.rawY
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0; IslandBus.setPull(0f) }
+                MotionEvent.ACTION_DOWN -> {
+                    gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0
+                    IslandBus.setPull(0f)
+                    gHandler.removeCallbacks(holdStart)
+                    gHandler.postDelayed(holdStart, 380L)
+                }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - gStartX
                     val dy = ev.rawY - gStart
                     // Erst beim ersten deutlichen Weg entscheiden: nach unten = Island, seitwärts oder nach oben = App.
-                    if (gMode == 0 && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) gMode = if (dy > kotlin.math.abs(dx)) 1 else 2
+                    if (gMode == 0 && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) {
+                        gHandler.removeCallbacks(holdStart)
+                        if (dy > kotlin.math.abs(dx)) gMode = 1
+                        else { gMode = 2; IslandBus.endPull(true); startForward(gStartX, gStart, ev.rawX, ev.rawY) }
+                    }
                     if (gMode == 1) IslandBus.setPull(dy.coerceAtLeast(0f))
+                    else if (gMode == 2) fwdMove(ev.rawX, ev.rawY)
                 }
                 MotionEvent.ACTION_UP -> {
-                    val held = ev.eventTime - gTime
+                    gHandler.removeCallbacks(holdStart)
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
-                        2 -> {
-                            // Wisch zur Seite oder nach oben: wird nach dem Loslassen an der Stelle der App wiederholt.
-                            IslandBus.endPull(true)
-                            passGesture(gStartX, gStart, ev.rawX, ev.rawY, held.coerceIn(80L, 500L))
-                        }
+                        2 -> fwdEnd(ev.rawX, ev.rawY)
                         else -> {
-                            // Tippen oder Halten: geht an die App darunter.
+                            // Kurzes Tippen: Island nimmt nichts, der Tipp geht an die App darunter.
                             IslandBus.endPull(true)
-                            passGesture(gStartX, gStart, gStartX, gStart, held.coerceIn(50L, 1500L))
+                            passTap(gStartX, gStart)
                         }
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> IslandBus.endPull(true)
+                MotionEvent.ACTION_CANCEL -> {
+                    gHandler.removeCallbacks(holdStart)
+                    if (gMode == 2) fwdEnd(ev.rawX, ev.rawY) else IslandBus.endPull(true)
+                }
             }
             true
         }
@@ -658,38 +675,125 @@ class OverlayHost(
         runCatching { windowManager?.updateViewLayout(tv, tp) }
     }
 
-    /**
-     * Gibt eine Geste in der Zieh-Zone (Tippen, Halten, Wischen zur Seite oder nach oben) an die App darunter weiter:
-     * Das Zonen-Fenster wird kurz berührungslos, dann führt der Barrierefreiheits-Dienst die Geste aus. Ohne diesen Dienst geht der Tipp verloren.
-     */
-    private fun passGesture(x: Float, y: Float, x2: Float, y2: Float, dur: Long) {
-        val svc = context as? android.accessibilityservice.AccessibilityService ?: return
+    private val gHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var fwd = false
+    private var fwdReady = false
+    private var fwdFinished = false
+    private var fwdInFlight = false
+    private var fwdStroke: android.accessibilityservice.GestureDescription.StrokeDescription? = null
+    private var fwdLastX = 0f
+    private var fwdLastY = 0f
+    private var fwdPendX = 0f
+    private var fwdPendY = 0f
+    private var fwdLastTime = 0L
+
+    private fun a11y() = context as? android.accessibilityservice.AccessibilityService
+
+    /** Zonen-Fenster auf 1x1 verkleinern (der laufende Wisch bleibt bei ihm), damit die Weitergabe die App darunter erreicht. */
+    private fun shrinkGrab() {
         val gp = grabParams ?: return
         val gv = grabView ?: return
-        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        gp.x = 0; gp.y = 0; gp.width = 1; gp.height = 1
+        runCatching { windowManager?.updateViewLayout(gv, gp) }
+    }
+
+    /**
+     * Gibt einen Wisch oder langes Drücken aus der Zieh-Zone live an die App darunter weiter: Der Barrierefreiheits-Dienst
+     * führt die Geste in kleinen Schritten aus (fortgesetzter Strich) und folgt dem Finger mit nur kurzer Verzögerung.
+     */
+    private fun startForward(sx: Float, sy: Float, cx: Float, cy: Float) {
+        if (a11y() == null) return
+        fwd = true; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null
+        fwdLastX = sx; fwdLastY = sy; fwdPendX = cx; fwdPendY = cy
+        fwdLastTime = android.os.SystemClock.uptimeMillis()
+        shrinkGrab()
+        gHandler.postDelayed({ if (fwd) { fwdReady = true; pumpForward() } }, 30L)
+        gHandler.postDelayed({ if (fwd) endForward() }, 8000L)
+    }
+
+    private fun fwdMove(x: Float, y: Float) {
+        if (!fwd) return
+        fwdPendX = x; fwdPendY = y
+        pumpForward()
+    }
+
+    private fun fwdEnd(x: Float, y: Float) {
+        if (!fwd) { IslandBus.endPull(true); return }
+        fwdPendX = x; fwdPendY = y
+        fwdFinished = true
+        pumpForward()
+    }
+
+    private fun pumpForward() {
+        val svc = a11y() ?: return
+        if (!fwd || !fwdReady || fwdInFlight) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val dur = (now - fwdLastTime).coerceIn(16L, 120L)
+        val path = android.graphics.Path().apply {
+            moveTo(fwdLastX, fwdLastY)
+            if (fwdPendX != fwdLastX || fwdPendY != fwdLastY) lineTo(fwdPendX, fwdPendY)
+        }
+        val more = !fwdFinished
+        val prev = fwdStroke
+        val stroke = runCatching {
+            if (prev == null) android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur, more)
+            else prev.continueStroke(path, 0L, dur, more)
+        }.getOrNull()
+        if (stroke == null) { endForward(); return }
+        fwdStroke = stroke
+        fwdLastX = fwdPendX; fwdLastY = fwdPendY; fwdLastTime = now
+        fwdInFlight = true
+        val ok = runCatching {
+            svc.dispatchGesture(
+                android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build(),
+                object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post { fwdDone() } }
+                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post { fwdDone() } }
+                }, null,
+            )
+        }.getOrDefault(false)
+        if (!ok) { fwdInFlight = false; endForward() }
+    }
+
+    private fun fwdDone() {
+        fwdInFlight = false
+        if (!fwd) return
+        if (fwdFinished) endForward() else pumpForward()
+    }
+
+    private fun endForward() {
+        fwd = false; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null
+        gHandler.removeCallbacksAndMessages(null)
+        IslandBus.endPull(true)
+        applyGrab(IslandBus.grabRect.value)
+    }
+
+    /** Kurzer Tipp in der Zieh-Zone: Fenster kurz berührungslos, dann tippt der Dienst an derselben Stelle. */
+    private fun passTap(x: Float, y: Float) {
+        val svc = a11y() ?: return
+        val gp = grabParams ?: return
+        val gv = grabView ?: return
         val restore = Runnable { applyGrab(IslandBus.grabRect.value) }
         gp.flags = gp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { windowManager?.updateViewLayout(gv, gp) }
-        handler.postDelayed({
-            val path = android.graphics.Path().apply {
-                moveTo(x, y)
-                if (x2 != x || y2 != y) lineTo(x2, y2)
-            }
+        gHandler.postDelayed({
+            val path = android.graphics.Path().apply { moveTo(x, y) }
             val gesture = android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur))
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 30L))
                 .build()
             val ok = runCatching {
                 svc.dispatchGesture(gesture, object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
-                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { handler.post(restore) }
-                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { handler.post(restore) }
+                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post(restore) }
+                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post(restore) }
                 }, null)
             }.getOrDefault(false)
-            if (!ok) handler.post(restore)
-            handler.postDelayed(restore, dur + 700)
-        }, 40)
+            if (!ok) gHandler.post(restore)
+            gHandler.postDelayed(restore, 600)
+        }, 25L)
     }
 
     private fun applyGrab(r: FloatArray) {
+        if (fwd) return // während der Weitergabe bleibt das Zonen-Fenster klein
         val gp = grabParams ?: return
         val gv = grabView ?: return
         val p = params ?: return
