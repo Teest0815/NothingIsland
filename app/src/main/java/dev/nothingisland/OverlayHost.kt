@@ -290,12 +290,13 @@ class OverlayHost(
                         if (gMode == 2) { IslandBus.endPull(true); startForward() }
                     }
                     if (gMode == 1) IslandBus.setPull(dy.coerceAtLeast(0f))
+                    else if (gMode == 2) fwdMove(ev.rawX, ev.rawY)
                 }
                 MotionEvent.ACTION_UP -> {
                     IslandBus.zlog("UP modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
-                        2 -> replaySwipe()
+                        2 -> if (fwdLive) fwdEnd(ev.rawX, ev.rawY) else replaySwipe()
                         else -> {
                             // Tippen oder Halten: Island nimmt nichts, die App darunter bekommt es.
                             IslandBus.endPull(true)
@@ -305,7 +306,7 @@ class OverlayHost(
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     IslandBus.zlog("CANCEL (vom System) modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
-                    if (gMode == 2) replaySwipe() else IslandBus.endPull(true)
+                    if (gMode == 2) onForwardCancel(ev.rawX, ev.rawY) else IslandBus.endPull(true)
                 }
             }
             true
@@ -699,11 +700,135 @@ class OverlayHost(
      * ist). Eine Geste des Dienstes während des Wischens bricht den echten Finger ab, darum wird der Wisch erst nach
      * dem Loslassen schnell in der App wiederholt (replaySwipe).
      */
+    private var fwdLive = false
+    private var liveBroken = false
+    private var fwdReady = false
+    private var fwdFinished = false
+    private var fwdInFlight = false
+    private var fwdSentFinal = false
+    private var fwdStroke: android.accessibilityservice.GestureDescription.StrokeDescription? = null
+    private var fwdLastX = 0f
+    private var fwdLastY = 0f
+    private var fwdPendX = 0f
+    private var fwdPendY = 0f
+    private var fwdLastTime = 0L
+    private var fwdFirstTime = 0L
+    private var fwdChunk = 0
+
     private fun startForward() {
         if (a11y() == null) return
         fwd = true
+        fwdLive = !liveBroken && gSamples.isNotEmpty()
         shrinkGrab()
-        gHandler.postDelayed({ if (fwd) endForward() }, 4000L)
+        if (fwdLive) {
+            val s0 = gSamples[0]
+            val sl = gSamples.last()
+            fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdSentFinal = false; fwdStroke = null; fwdChunk = 0
+            fwdLastX = s0[1]; fwdLastY = s0[2]; fwdPendX = sl[1]; fwdPendY = sl[2]
+            fwdLastTime = android.os.SystemClock.uptimeMillis()
+            // Erst starten, wenn Android das kleine Fenster wirklich übernommen hat: Trifft der eingespielte Finger noch das
+            // Zonen-Fenster, bricht Android den echten Finger ab (zwei Finger im selben Fenster).
+            gHandler.postDelayed({
+                if (fwd && fwdLive && !fwdReady) {
+                    fwdReady = true
+                    IslandBus.zlog("Live: bereit")
+                    pumpForward()
+                }
+            }, 90L)
+        } else {
+            IslandBus.zlog("Wiederholung statt Live (Live brach den Finger ab)")
+        }
+        gHandler.postDelayed({ if (fwd) endForward() }, 6000L)
+    }
+
+    private fun fwdMove(x: Float, y: Float) {
+        if (!fwd || !fwdLive) return
+        fwdPendX = x; fwdPendY = y
+        pumpForward()
+    }
+
+    private fun releaseVelocity(): FloatArray {
+        val s = gSamples
+        if (s.size < 2) return floatArrayOf(0f, 0f)
+        val last = s.last()
+        var best = -1
+        for (i in s.size - 2 downTo 0) { if (last[0] - s[i][0] <= 90f) best = i else break }
+        if (best < 0) return floatArrayOf(0f, 0f)
+        val dt = last[0] - s[best][0]
+        if (dt < 8f) return floatArrayOf(0f, 0f)
+        return floatArrayOf((last[1] - s[best][1]) / dt * 1000f, (last[2] - s[best][2]) / dt * 1000f)
+    }
+
+    private fun fwdEnd(x: Float, y: Float) {
+        if (!fwd || !fwdLive) { endForward(); return }
+        val v = releaseVelocity()
+        fwdPendX = x; fwdPendY = y
+        fwdFinished = true
+        fwdVx = v[0]; fwdVy = v[1]
+        pumpForward()
+    }
+
+    private var fwdVx = 0f
+    private var fwdVy = 0f
+
+    /** Der echte Finger wurde vom System abgebrochen. Kam das direkt nach dem Einspielen, gilt Live auf diesem Gerät als gestört. */
+    private fun onForwardCancel(x: Float, y: Float) {
+        if (fwd && fwdLive) {
+            if (fwdChunk > 0 && android.os.SystemClock.uptimeMillis() - fwdFirstTime < 200L) {
+                liveBroken = true
+                IslandBus.zlog("Live bricht den Finger ab: ab jetzt Wiederholung nach dem Loslassen")
+            }
+            fwdEnd(x, y)
+        } else replaySwipe()
+    }
+
+    private fun pumpForward() {
+        val svc = a11y() ?: return
+        if (!fwd || !fwdLive || !fwdReady || fwdInFlight) return
+        val now = android.os.SystemClock.uptimeMillis()
+        var dur = (now - fwdLastTime).coerceIn(16L, 120L)
+        val more = !fwdFinished
+        // Letzter Schritt: dem Wisch den Schwung des Fingers mitgeben, damit die App wie bei einem echten Wisch weiterrollt.
+        val speed = kotlin.math.hypot(fwdVx, fwdVy)
+        val flick = !more && speed > 400f
+        if (flick) dur = dur.coerceIn(30L, 60L)
+        val endX = if (flick) fwdPendX + fwdVx * 0.03f else fwdPendX
+        val endY = if (flick) fwdPendY + fwdVy * 0.03f else fwdPendY
+        val path = android.graphics.Path().apply {
+            moveTo(fwdLastX, fwdLastY)
+            if (endX != fwdLastX || endY != fwdLastY) lineTo(endX, endY)
+        }
+        val prev = fwdStroke
+        val stroke = runCatching {
+            if (prev == null) android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur, more)
+            else prev.continueStroke(path, 0L, dur, more)
+        }.getOrNull()
+        if (stroke == null) { IslandBus.zlog("Strich konnte nicht fortgesetzt werden"); endForward(); return }
+        fwdStroke = stroke
+        fwdLastX = endX; fwdLastY = endY; fwdLastTime = now
+        if (!more) fwdSentFinal = true
+        fwdInFlight = true
+        fwdChunk++
+        if (fwdChunk == 1) fwdFirstTime = now
+        val cn = fwdChunk
+        if (cn <= 3 || !more) IslandBus.zlog("Schritt $cn dauer=${dur}ms weiter=$more${if (flick) " mit Schwung" else ""}")
+        val ok = runCatching {
+            svc.dispatchGesture(
+                android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build(),
+                object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post { fwdDone() } }
+                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post { IslandBus.zlog("Schritt $cn ABGEBROCHEN"); fwdDone() } }
+                }, null,
+            )
+        }.getOrDefault(false)
+        if (!ok) { IslandBus.zlog("Schritt $cn: dispatchGesture abgelehnt"); fwdInFlight = false; endForward() }
+    }
+
+    private fun fwdDone() {
+        fwdInFlight = false
+        if (!fwd) return
+        // Erst beenden, wenn der abschließende Strich (ohne Fortsetzung) wirklich gesendet und fertig ist.
+        if (fwdFinished && fwdSentFinal) endForward() else pumpForward()
     }
 
     private fun replaySwipe() {
@@ -736,7 +861,8 @@ class OverlayHost(
     }
 
     private fun endForward() {
-        fwd = false
+        if (fwd) IslandBus.zlog("Ende der Weitergabe nach $fwdChunk Schritten")
+        fwd = false; fwdLive = false; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdSentFinal = false; fwdStroke = null
         gHandler.removeCallbacksAndMessages(null)
         IslandBus.endPull(true)
         applyGrab(IslandBus.grabRect.value)
