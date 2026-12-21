@@ -256,34 +256,19 @@ class OverlayHost(
         var gStart = 0f
         var gStartX = 0f
         var gTime = 0L
-        var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 wird live an die App darunter weitergegeben
-        var gLastX = 0f
-        var gLastY = 0f
-        val sT = LongArray(10)
-        val sX = FloatArray(10)
-        val sY = FloatArray(10)
-        var sN = 0
+        var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 Wisch wird nach dem Loslassen an die App darunter wiederholt
         var gMoves = 0
-        val holdStart = Runnable {
-            // Langes Halten ohne Bewegung: ab jetzt Weitergabe (die App sieht ein langes Drücken).
-            if (gMode == 0) { gMode = 2; IslandBus.endPull(true); startForward(gStartX, gStart, gLastX, gLastY) }
-        }
         gv.setOnTouchListener { _, ev ->
             val slop = 8f * context.resources.displayMetrics.density
-            gLastX = ev.rawX
-            gLastY = ev.rawY
-            // Die Fensterkoordinaten springen, sobald das Fenster verkleinert wird: Geschwindigkeit nur aus Bildschirmkoordinaten.
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) sN = 0
-            val si = sN % 10
-            sT[si] = ev.eventTime; sX[si] = ev.rawX; sY[si] = ev.rawY
-            sN++
+            // Verlauf in Bildschirmkoordinaten merken (Fensterkoordinaten springen, wenn das Fenster verkleinert wird).
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) gSamples.clear()
+            if (gSamples.size < 160) gSamples.add(floatArrayOf(ev.eventTime.toFloat(), ev.rawX, ev.rawY))
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0
                     gMoves = 0
                     IslandBus.zlog("DOWN x=${ev.rawX.toInt()} y=${ev.rawY.toInt()}")
                     IslandBus.setPull(0f)
-                    gHandler.removeCallbacks(holdStart)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     gMoves++
@@ -302,43 +287,25 @@ class OverlayHost(
                         else if (other && (far || dy < 0f || ax > ay * 2f)) gMode = 2
                         else if (veryFar) gMode = if (dy > ax) 1 else 2
                         if (gMode != 0) IslandBus.zlog((if (gMode == 1) "Entscheidung: Ziehen nach unten" else "Entscheidung: weitergeben") + " dx=${dx.toInt()} dy=${dy.toInt()}")
-                        if (gMode == 2) { IslandBus.endPull(true); startForward(gStartX, gStart, ev.rawX, ev.rawY) }
+                        if (gMode == 2) { IslandBus.endPull(true); startForward() }
                     }
                     if (gMode == 1) IslandBus.setPull(dy.coerceAtLeast(0f))
-                    else if (gMode == 2) fwdMove(ev.rawX, ev.rawY)
                 }
                 MotionEvent.ACTION_UP -> {
-                    gHandler.removeCallbacks(holdStart)
                     IslandBus.zlog("UP modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
-                        2 -> {
-                            var vx = 0f
-                            var vy = 0f
-                            val cnt = minOf(sN, 10)
-                            var best = -1
-                            for (k in 1 until cnt) {
-                                val idx = ((sN - 1 - k) % 10 + 10) % 10
-                                if (ev.eventTime - sT[idx] <= 90L) best = idx else break
-                            }
-                            if (best >= 0) {
-                                val last = (sN - 1) % 10
-                                val dt = (sT[last] - sT[best]).toFloat()
-                                if (dt >= 8f) { vx = (sX[last] - sX[best]) / dt * 1000f; vy = (sY[last] - sY[best]) / dt * 1000f }
-                            }
-                            fwdEnd(ev.rawX, ev.rawY, vx, vy)
-                        }
+                        2 -> replaySwipe()
                         else -> {
-                            // Kurzes Tippen: Island nimmt nichts, der Tipp geht an die App darunter.
+                            // Tippen oder Halten: Island nimmt nichts, die App darunter bekommt es.
                             IslandBus.endPull(true)
                             passTap(gStartX, gStart, if (ev.eventTime - gTime < 350L) 30L else (ev.eventTime - gTime).coerceAtMost(1500L))
                         }
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    gHandler.removeCallbacks(holdStart)
                     IslandBus.zlog("CANCEL (vom System) modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
-                    if (gMode == 2) fwdEnd(ev.rawX, ev.rawY, 0f, 0f) else IslandBus.endPull(true)
+                    if (gMode == 2) replaySwipe() else IslandBus.endPull(true)
                 }
             }
             true
@@ -714,24 +681,12 @@ class OverlayHost(
     }
 
     private val gHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val gSamples = ArrayList<FloatArray>()
     private var fwd = false
-    private var fwdReady = false
-    private var fwdFinished = false
-    private var fwdInFlight = false
-    private var fwdStroke: android.accessibilityservice.GestureDescription.StrokeDescription? = null
-    private var fwdLastX = 0f
-    private var fwdLastY = 0f
-    private var fwdPendX = 0f
-    private var fwdPendY = 0f
-    private var fwdLastTime = 0L
-    private var fwdSentFinal = false
-    private var fwdChunk = 0
-    private var fwdVx = 0f
-    private var fwdVy = 0f
 
     private fun a11y() = context as? android.accessibilityservice.AccessibilityService
 
-    /** Zonen-Fenster auf 1x1 verkleinern (der laufende Wisch bleibt bei ihm), damit die Weitergabe die App darunter erreicht. */
+    /** Zonen-Fenster auf 1x1 verkleinern (der laufende Wisch bleibt bei ihm), damit die Wiederholung die App darunter erreicht. */
     private fun shrinkGrab() {
         val gp = grabParams ?: return
         val gv = grabView ?: return
@@ -740,95 +695,48 @@ class OverlayHost(
     }
 
     /**
-     * Gibt einen Wisch oder langes Drücken aus der Zieh-Zone live an die App darunter weiter: Der Barrierefreiheits-Dienst
-     * führt die Geste in kleinen Schritten aus (fortgesetzter Strich) und folgt dem Finger mit nur kurzer Verzögerung.
+     * Wisch zur Seite oder nach oben: Das Fenster wird schon während des Wischens klein (damit es später nicht im Weg
+     * ist). Eine Geste des Dienstes während des Wischens bricht den echten Finger ab, darum wird der Wisch erst nach
+     * dem Loslassen schnell in der App wiederholt (replaySwipe).
      */
-    private fun startForward(sx: Float, sy: Float, cx: Float, cy: Float) {
+    private fun startForward() {
         if (a11y() == null) return
-        fwd = true; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false; fwdVx = 0f; fwdVy = 0f; fwdChunk = 0
-        fwdLastX = sx; fwdLastY = sy; fwdPendX = cx; fwdPendY = cy
-        fwdLastTime = android.os.SystemClock.uptimeMillis()
-        val gv = grabView
-        val t0 = android.os.SystemClock.uptimeMillis()
-        val ready = Runnable { if (fwd && !fwdReady) { fwdReady = true; IslandBus.zlog("bereit nach ${android.os.SystemClock.uptimeMillis() - t0}ms"); pumpForward() } }
-        if (gv != null) {
-            // Erst loslegen, wenn Android die kleine Fenstergröße übernommen hat (sonst trifft der erste Strich das eigene Fenster).
-            gv.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
-                override fun onLayoutChange(v: View?, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or2: Int, ob: Int) {
-                    if (r - l <= 2) { gv.removeOnLayoutChangeListener(this); gHandler.post(ready) }
-                }
-            })
-        }
+        fwd = true
         shrinkGrab()
-        gHandler.postDelayed(ready, 120L)
-        gHandler.postDelayed({ if (fwd) endForward() }, 8000L)
+        gHandler.postDelayed({ if (fwd) endForward() }, 4000L)
     }
 
-    private fun fwdMove(x: Float, y: Float) {
-        if (!fwd) return
-        fwdPendX = x; fwdPendY = y
-        pumpForward()
-    }
-
-    private fun fwdEnd(x: Float, y: Float, vx: Float, vy: Float) {
-        if (!fwd) { IslandBus.endPull(true); return }
-        fwdPendX = x; fwdPendY = y
-        fwdVx = vx; fwdVy = vy
-        fwdFinished = true
-        pumpForward()
-    }
-
-    private fun pumpForward() {
-        val svc = a11y() ?: return
-        if (!fwd || !fwdReady || fwdInFlight) return
-        val now = android.os.SystemClock.uptimeMillis()
-        var dur = (now - fwdLastTime).coerceIn(16L, 120L)
-        if (fwdFinished && kotlin.math.hypot(fwdVx, fwdVy) > 400f) dur = dur.coerceAtMost(60L).coerceAtLeast(30L)
-        val more = !fwdFinished
-        // Letzter Schritt: dem Wisch den Schwung des Fingers mitgeben, damit die App wie bei einem echten Wisch weiterrollt.
-        val speed = kotlin.math.hypot(fwdVx, fwdVy)
-        val flick = !more && speed > 400f
-        val endX = if (flick) fwdPendX + fwdVx * 0.03f else fwdPendX
-        val endY = if (flick) fwdPendY + fwdVy * 0.03f else fwdPendY
-        val path = android.graphics.Path().apply {
-            moveTo(fwdLastX, fwdLastY)
-            if (endX != fwdLastX || endY != fwdLastY) lineTo(endX, endY)
+    private fun replaySwipe() {
+        val svc = a11y()
+        val s = gSamples
+        if (svc == null || !fwd || s.size < 2) { endForward(); return }
+        val path = android.graphics.Path()
+        path.moveTo(s[0][1], s[0][2])
+        var px = s[0][1]
+        var py = s[0][2]
+        for (i in 1 until s.size) {
+            val x = s[i][1]
+            val y = s[i][2]
+            if (kotlin.math.hypot(x - px, y - py) >= 2f) { path.lineTo(x, y); px = x; py = y }
         }
-        val prev = fwdStroke
-        val stroke = runCatching {
-            if (prev == null) android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur, more)
-            else prev.continueStroke(path, 0L, dur, more)
-        }.getOrNull()
-        if (stroke == null) { IslandBus.zlog("Strich konnte nicht fortgesetzt werden"); endForward(); return }
-        fwdStroke = stroke
-        fwdLastX = endX; fwdLastY = endY; fwdLastTime = now
-        if (!more) fwdSentFinal = true
-        fwdInFlight = true
-        fwdChunk++
-        val cn = fwdChunk
-        IslandBus.zlog("Schritt $cn dauer=${dur}ms weiter=$more ${if (flick) "mit Schwung" else ""}")
+        // Echte Dauer des Wischs, aber höchstens 0,28 s, damit die Verzögerung nach dem Loslassen klein bleibt.
+        val real = (s.last()[0] - s[0][0]).toLong()
+        val dur = real.coerceIn(60L, 280L)
+        IslandBus.zlog("Wiederholung: ${s.size} Punkte, Weg ${(px - s[0][1]).toInt()}/${(py - s[0][2]).toInt()}, ${dur}ms")
+        val gesture = android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur))
+            .build()
         val ok = runCatching {
-            svc.dispatchGesture(
-                android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build(),
-                object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
-                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post { IslandBus.zlog("Schritt $cn fertig"); fwdDone() } }
-                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post { IslandBus.zlog("Schritt $cn ABGEBROCHEN"); fwdDone() } }
-                }, null,
-            )
+            svc.dispatchGesture(gesture, object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post { IslandBus.zlog("Wiederholung fertig"); endForward() } }
+                override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post { IslandBus.zlog("Wiederholung ABGEBROCHEN"); endForward() } }
+            }, null)
         }.getOrDefault(false)
-        if (!ok) { IslandBus.zlog("Schritt $cn: dispatchGesture abgelehnt"); fwdInFlight = false; endForward() }
-    }
-
-    private fun fwdDone() {
-        fwdInFlight = false
-        if (!fwd) return
-        // Erst beenden, wenn der abschließende Strich (ohne Fortsetzung) wirklich gesendet und fertig ist.
-        if (fwdFinished && fwdSentFinal) endForward() else pumpForward()
+        if (!ok) { IslandBus.zlog("Wiederholung abgelehnt"); endForward() }
     }
 
     private fun endForward() {
-        IslandBus.zlog("Ende der Weitergabe nach $fwdChunk Schritten")
-        fwd = false; fwdReady = false; fwdFinished = false; fwdInFlight = false; fwdStroke = null; fwdSentFinal = false
+        fwd = false
         gHandler.removeCallbacksAndMessages(null)
         IslandBus.endPull(true)
         applyGrab(IslandBus.grabRect.value)
