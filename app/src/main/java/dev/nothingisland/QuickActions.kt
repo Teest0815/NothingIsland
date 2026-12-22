@@ -223,6 +223,33 @@ object QuickActions {
         }
     }
 
+    /**
+     * Tippen auf eine Meldung: die App der Meldung öffnen. Neuere Android-Versionen (14 und höher) starten Apps aus dem
+     * Hintergrund nur, wenn der Absender es beim Senden erlaubt; darum wird die Freigabe ausdrücklich mitgegeben.
+     * Klappt die Meldungs-Aktion nicht oder fehlt sie, startet die App direkt über ihr Paket.
+     */
+    fun openNotification(ctx: Context, e: IslandEvent?) {
+        if (e == null) return
+        val pi = e.action
+        var ok = false
+        if (pi != null) {
+            ok = runCatching {
+                val opts = android.app.ActivityOptions.makeBasic().apply {
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    }
+                }.toBundle()
+                pi.send(ctx, 0, null, null, null, null, opts)
+                true
+            }.getOrDefault(false)
+        }
+        if (!ok && e.pkg.isNotEmpty() && !e.pkg.startsWith("test.")) {
+            runCatching {
+                ctx.packageManager.getLaunchIntentForPackage(e.pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+    }
+
     fun hasSecurePermission(ctx: Context): Boolean =
         ctx.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == android.content.pm.PackageManager.PERMISSION_GRANTED
 
@@ -621,11 +648,11 @@ object QuickActions {
     @Volatile private var ignoreClipUntil = 0L
 
     /** Code in die Zwischenablage legen (als sensibel markiert) und kurz bestätigen. */
-    fun copyCode(ctx: Context, code: String, raw: Boolean = false) {
+    fun copyCode(ctx: Context, code: String, raw: Boolean = false, sensitive: Boolean = true) {
         runCatching {
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            val clip = android.content.ClipData.newPlainText("code", if (raw) code else code.replace(" ", "").replace("-", ""))
-            clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+            val clip = android.content.ClipData.newPlainText(if (sensitive) "code" else "text", if (raw) code else code.replace(" ", "").replace("-", ""))
+            if (sensitive) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
             ignoreClipUntil = System.currentTimeMillis() + 2000
             cm.setPrimaryClip(clip)
         }

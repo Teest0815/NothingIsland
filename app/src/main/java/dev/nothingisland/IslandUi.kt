@@ -421,7 +421,7 @@ internal fun IslandHostBody() {
             )
         },
         onOpen = { a ->
-            runCatching { a.action?.send() }
+            QuickActions.openNotification(ctx, a)
             suppressLinger = true
             IslandBus.dismiss()
         },
@@ -1231,13 +1231,13 @@ internal fun IslandHostBody() {
                 ) {
                     when (mode) {
                         Mode.ALERT -> {
-                            runCatching { alert?.action?.send() }
+                            QuickActions.openNotification(ctx, alert)
                             suppressLinger = true // App öffnet sich: Meldung verschwindet direkt, nicht in die kleine Pille
                             IslandBus.dismiss()
                         }
                         Mode.MESSAGE -> {
                             val l = lingering
-                            if (l?.tap != null) l.tap.invoke() else runCatching { l?.action?.send() }
+                            if (l?.tap != null) l.tap.invoke() else QuickActions.openNotification(ctx, l)
                             lingering = null
                         }
                         Mode.COMPACT -> {
