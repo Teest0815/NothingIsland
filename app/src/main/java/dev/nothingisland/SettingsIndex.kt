@@ -4,7 +4,6 @@ package dev.nothingisland
 internal data class SettingEntry(val label: String, val tab: Int, val path: List<String>, val isFold: Boolean)
 
 internal val SETTING_INDEX: List<SettingEntry> = listOf(
-    SettingEntry("Island an/aus (Hauptschalter)", 0, listOf(), false),
     SettingEntry("Beim Öffnen nach Updates suchen", 0, listOf(), false),
     SettingEntry("SETUP", 0, listOf(), false),
     SettingEntry("SPARMODUS", 0, listOf("SPARMODUS"), true),

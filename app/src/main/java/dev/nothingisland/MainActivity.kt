@@ -47,9 +47,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.CompositionLocalProvider
@@ -123,7 +129,6 @@ private fun searchKey(s: String): String = s.lowercase(Locale.GERMAN)
     .replace("ä", "a").replace("ö", "o").replace("ü", "u").replace("ß", "ss")
 
 private fun searchExtra(e: SettingEntry): String = when {
-    e.label.startsWith("Island an/aus") -> "ausschalten einschalten deaktivieren aktivieren aus an off on ganz abschalten"
     e.label.contains("Leuchten") || e.label.contains("Glow") -> "glow licht schein"
     e.label.contains("Vibrier") || e.label == "HAPTIK" -> "vibration haptik"
     e.label.contains("Zwischenablage") -> "kopiert clipboard"
@@ -248,6 +253,7 @@ class MainActivity : ComponentActivity() {
         // Tab und Scrollposition liegen außerhalb des key-Blocks, damit ein Theme-Wechsel sie nicht zurücksetzt.
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var query by rememberSaveable { mutableStateOf("") }
+        var searchOpen by rememberSaveable { mutableStateOf(false) }
         val scroll = rememberScrollState()
         val focus = LocalFocusManager.current
         // Der Suchauftrag gilt nur kurz (Karten aufklappen, hinscrollen, aufleuchten), danach verschwindet er.
@@ -263,17 +269,38 @@ class MainActivity : ComponentActivity() {
                     .statusBarsPadding(),
             ) {
                 Spacer(Modifier.height(72.dp)) // Platz, damit die Island oben nicht den Titel verdeckt
-                Text(
-                    "NOTHING ISLAND",
-                    color = Color.White,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    letterSpacing = 3.sp,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-                Spacer(Modifier.height(12.dp))
-                SearchField(query, onChange = { query = it }, onClear = { query = ""; focus.clearFocus() })
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "NOTHING ISLAND",
+                        color = Color.White,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        letterSpacing = 3.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HeaderIconButton(active = searchOpen, onClick = {
+                        if (searchOpen) { query = ""; focus.clearFocus() }
+                        searchOpen = !searchOpen
+                    }) { c -> SearchGlyph(c) }
+                    HeaderIconButton(active = s.islandOn, accentFill = true, onClick = {
+                        edit { it.copy(islandOn = !s.islandOn) }
+                    }) { c -> PowerGlyph(c) }
+                }
+                AnimatedVisibility(
+                    visible = searchOpen,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+                ) {
+                    Column {
+                        Spacer(Modifier.height(12.dp))
+                        SearchField(query, onChange = { query = it }, onClose = { query = ""; searchOpen = false; focus.clearFocus() })
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -332,8 +359,10 @@ class MainActivity : ComponentActivity() {
     private fun edit(t: (IslandSettings) -> IslandSettings) = IslandBus.updateSettings(this, t)
 
     @Composable
-    private fun SearchField(value: String, onChange: (String) -> Unit, onClear: () -> Unit) {
+    private fun SearchField(value: String, onChange: (String) -> Unit, onClose: () -> Unit) {
         val shape = RoundedCornerShape(50)
+        val fr = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(120); runCatching { fr.requestFocus() } }
         Row(
             modifier = Modifier
                 .padding(horizontal = 20.dp)
@@ -352,12 +381,10 @@ class MainActivity : ComponentActivity() {
                     textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
                     cursorBrush = SolidColor(AppAccent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(fr),
                 )
             }
-            if (value.isNotEmpty()) {
-                Text("✕", color = Muted, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onClear).padding(start = 12.dp))
-            }
+            Text("✕", color = Muted, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onClose).padding(start = 12.dp))
         }
     }
 
@@ -407,16 +434,6 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault("Version unbekannt")
         }
         Text(ver, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
-        val sMain by IslandBus.settings.collectAsState()
-        Card {
-            ToggleRow("Island an/aus (Hauptschalter)", sMain.islandOn) { c -> edit { it.copy(islandOn = c) } }
-            Text(
-                if (sMain.islandOn) "Aus: Die Island verschwindet ganz. Keine Pille, keine Meldungen, nichts Antippbares."
-                else "Die Island ist aus. Schalte sie hier wieder ein.",
-                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
         PillButton("TUTORIAL ANSEHEN", filled = false, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { tutorialOpen = true }
 
         // Update-Hinweis: sucht beim Öffnen (höchstens alle 6 Stunden) oder auf Knopfdruck.
@@ -1778,6 +1795,59 @@ private fun Card(content: @Composable () -> Unit) {
             .border(1.dp, CardBorder, RoundedCornerShape(20.dp))
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) { content() }
+}
+
+/** Runder Knopf in der Titelzeile. [active] färbt ihn ein; [accentFill] füllt ihn mit der Akzentfarbe (Hauptschalter). */
+@Composable
+private fun HeaderIconButton(active: Boolean, accentFill: Boolean = false, onClick: () -> Unit, glyph: @Composable (Color) -> Unit) {
+    val fill by animateColorAsState(
+        if (active && accentFill) AppAccent else if (active) AppAccent.copy(alpha = 0.16f) else Color.Transparent,
+        tween(260), label = "hbFill",
+    )
+    val line by animateColorAsState(
+        if (active && accentFill) AppAccent else if (active) AppAccent else CardBorder,
+        tween(260), label = "hbLine",
+    )
+    val ink by animateColorAsState(
+        if (active && accentFill) IslandTheme.onAccent else if (active) AppAccent else Muted,
+        tween(260), label = "hbInk",
+    )
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .border(1.dp, line, CircleShape)
+            .bounceClick(onClick),
+        contentAlignment = Alignment.Center,
+    ) { glyph(ink) }
+}
+
+@Composable
+private fun SearchGlyph(color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val w = size.minDimension
+        val sw = w * 0.1f
+        val r = w * 0.32f
+        val c = Offset(w * 0.42f, w * 0.42f)
+        drawCircle(color, r, c, style = Stroke(sw))
+        val d = r * 0.7071f
+        drawLine(color, Offset(c.x + d, c.y + d), Offset(w * 0.9f, w * 0.9f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun PowerGlyph(color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val w = size.minDimension
+        val sw = w * 0.1f
+        val inset = sw / 2f + w * 0.1f
+        // Offener Ring (oben unterbrochen) und senkrechter Strich.
+        drawArc(color, startAngle = -60f, sweepAngle = 300f, useCenter = false,
+            topLeft = Offset(inset, inset + w * 0.04f), size = Size(w - 2 * inset, w - 2 * inset - w * 0.04f),
+            style = Stroke(sw, cap = StrokeCap.Round))
+        drawLine(color, Offset(w / 2f, w * 0.06f), Offset(w / 2f, w * 0.5f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
 }
 
 private class RowHl(val modifier: Modifier)
