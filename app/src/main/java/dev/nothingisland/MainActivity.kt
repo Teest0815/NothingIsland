@@ -268,7 +268,7 @@ class MainActivity : ComponentActivity() {
                     .background(Color.Black)
                     .statusBarsPadding(),
             ) {
-                Spacer(Modifier.height(72.dp)) // Platz, damit die Island oben nicht den Titel verdeckt
+                Spacer(Modifier.height(10.dp)) // die Island sitzt in der Statusleiste, der Titel beginnt direkt darunter
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     TABS.forEachIndexed { i, name -> Chip(name, tab == i) { tab = i } }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(14.dp))
                 LaunchedEffect(tab) { scroll.scrollTo(0) }
                 if (query.isNotBlank()) {
                     SearchResults(query) { e ->
