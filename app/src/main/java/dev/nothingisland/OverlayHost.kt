@@ -296,7 +296,7 @@ class OverlayHost(
                     IslandBus.zlog("UP modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
-                        2 -> if (fwdLive) fwdEnd(ev.rawX, ev.rawY) else replaySwipe()
+                        2 -> { armLiftSafety(); if (fwdLive) fwdEnd(ev.rawX, ev.rawY) else replaySwipe() }
                         else -> {
                             // Tippen oder Halten: Island nimmt nichts, die App darunter bekommt es.
                             IslandBus.endPull(true)
@@ -306,7 +306,7 @@ class OverlayHost(
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     IslandBus.zlog("CANCEL (vom System) modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
-                    if (gMode == 2) onForwardCancel(ev.rawX, ev.rawY) else IslandBus.endPull(true)
+                    if (gMode == 2) { armLiftSafety(); onForwardCancel(ev.rawX, ev.rawY) } else IslandBus.endPull(true)
                 }
             }
             true
@@ -738,7 +738,18 @@ class OverlayHost(
         } else {
             IslandBus.zlog("Wiederholung statt Live (Live brach den Finger ab)")
         }
-        gHandler.postDelayed({ if (fwd) endForward() }, 6000L)
+        gHandler.postDelayed(fwdSafety, 6000L)
+    }
+
+    /** Sicherung: Die Zone darf nie dauerhaft klein oder berührungslos bleiben (z. B. wenn Android eine Rückmeldung nicht liefert). */
+    private val fwdSafety = Runnable {
+        if (fwd) { IslandBus.zlog("Sicherung: Zone wird wiederhergestellt"); endForward() }
+    }
+
+    /** Finger ist oben: Die eingespielte Geste dauert höchstens ~0,3 s, danach muss die Zone wieder da sein. */
+    private fun armLiftSafety() {
+        gHandler.removeCallbacks(fwdSafety)
+        gHandler.postDelayed(fwdSafety, 700L)
     }
 
     private fun fwdMove(x: Float, y: Float) {
@@ -888,7 +899,7 @@ class OverlayHost(
                 }, null)
             }.getOrDefault(false)
             if (!ok) gHandler.post(restore)
-            gHandler.postDelayed(restore, 600 + dur)
+            gHandler.postDelayed(restore, 400 + dur)
         }, 25L)
     }
 
