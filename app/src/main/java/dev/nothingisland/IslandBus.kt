@@ -166,6 +166,8 @@ data class IslandSettings(
     val lpGlow: Boolean = false,
     val lpPulse: Boolean = false,
     val lpBar: Boolean = false,
+    /** Hauptschalter: aus = die Island ist komplett weg (keine Pille, keine Meldungen, keine Touch-Fläche). */
+    val islandOn: Boolean = true,
     /** Drehender Punktkreis um Symbole bei Meldungen und Aktivitäten. */
     val dotRing: Boolean = true,
     /** Pausierte Musik nach so vielen Minuten ausblenden (0 = nie). */
@@ -608,6 +610,7 @@ object IslandBus {
     }
 
     fun post(event: IslandEvent) {
+        if (!_settings.value.islandOn) return
         postInner(event)
         // Dieselbe Meldung darf nie zusätzlich dahinter im Stapel liegen (sonst erscheint sie doppelt, einmal blass dahinter).
         _current.value?.let { c ->
@@ -742,6 +745,7 @@ object IslandBus {
             lpGlow = p.getBoolean("lpGlow", d.lpGlow),
             lpPulse = p.getBoolean("lpPulse", d.lpPulse),
             lpBar = p.getBoolean("lpBar", d.lpBar),
+            islandOn = p.getBoolean("islandOn", d.islandOn),
             dotRing = p.getBoolean("dotRing", d.dotRing),
             musicHideMin = p.getInt("musicHideMin", d.musicHideMin).coerceIn(0, 120),
             suppressPopups = p.getBoolean("suppressPopups", d.suppressPopups),
@@ -850,6 +854,7 @@ object IslandBus {
             .putBoolean("lpGlow", s.lpGlow)
             .putBoolean("lpPulse", s.lpPulse)
             .putBoolean("lpBar", s.lpBar)
+            .putBoolean("islandOn", s.islandOn)
             .putBoolean("dotRing", s.dotRing)
             .putInt("musicHideMin", s.musicHideMin)
             .putBoolean("suppressPopups", s.suppressPopups)

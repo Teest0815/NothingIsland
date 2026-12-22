@@ -49,6 +49,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -95,6 +106,44 @@ private val CardBorder = Color(0xFF2A2A2A)
 private val Muted = Color(0xFF9A9A9A)
 /** Akzentfarbe als Schrift auf dem dunklen App-Hintergrund (bei dunklem Akzent aufgehellt). */
 private val AppAccent: Color get() = IslandTheme.accentOn(Color.Black)
+
+/** Auftrag der Suche: Tab wechseln, Karten aufklappen, Zeile hervorheben. */
+private class NavReq(val id: Int, val path: List<String>, val label: String?)
+
+private object SettingsNav {
+    var req by mutableStateOf<NavReq?>(null)
+    private var counter = 0
+    fun go(e: SettingEntry) { req = NavReq(++counter, e.path, if (e.isFold) null else e.label) }
+}
+
+private val LocalFoldName = compositionLocalOf { "" }
+
+private fun searchKey(s: String): String = s.lowercase(Locale.GERMAN)
+    .replace("ä", "a").replace("ö", "o").replace("ü", "u").replace("ß", "ss")
+
+private fun searchExtra(e: SettingEntry): String = when {
+    e.label.startsWith("Island an/aus") -> "ausschalten einschalten deaktivieren aktivieren aus an off on ganz abschalten"
+    e.label.contains("Leuchten") || e.label.contains("Glow") -> "glow licht schein"
+    e.label.contains("Vibrier") || e.label == "HAPTIK" -> "vibration haptik"
+    e.label.contains("Zwischenablage") -> "kopiert clipboard"
+    else -> ""
+}
+
+private fun searchSettings(q: String): List<SettingEntry> {
+    val words = searchKey(q).split(' ', '-', '/').filter { it.isNotBlank() }
+    if (words.isEmpty()) return emptyList()
+    val scored = SETTING_INDEX.mapNotNull { e ->
+        val label = searchKey(e.label)
+        val hay = label + " " + searchKey(e.path.joinToString(" ")) + " " + searchKey(TABS[e.tab]) + " " + searchKey(searchExtra(e))
+        if (!words.all { hay.contains(it) }) return@mapNotNull null
+        var sc = 0
+        if (words.all { label.contains(it) }) sc += 4
+        if (label.startsWith(words[0])) sc += 3
+        if (e.isFold) sc += 1
+        e to sc
+    }
+    return scored.sortedByDescending { it.second }.map { it.first }.take(40)
+}
 
 private val TABS = listOf("START", "LAYOUT", "FUNKTION", "DESIGN", "APPS")
 
@@ -197,7 +246,14 @@ class MainActivity : ComponentActivity() {
         }
         // Tab und Scrollposition liegen außerhalb des key-Blocks, damit ein Theme-Wechsel sie nicht zurücksetzt.
         var tab by rememberSaveable { mutableIntStateOf(0) }
+        var query by rememberSaveable { mutableStateOf("") }
         val scroll = rememberScrollState()
+        val focus = LocalFocusManager.current
+        // Der Suchauftrag gilt nur kurz (Karten aufklappen, hinscrollen, aufleuchten), danach verschwindet er.
+        val navReq = SettingsNav.req
+        LaunchedEffect(navReq?.id) {
+            if (navReq != null) { delay(4000); if (SettingsNav.req?.id == navReq.id) SettingsNav.req = null }
+        }
         androidx.compose.runtime.key(IslandTheme.signature) {
             Column(
                 modifier = Modifier
@@ -215,7 +271,9 @@ class MainActivity : ComponentActivity() {
                     letterSpacing = 3.sp,
                     modifier = Modifier.padding(horizontal = 24.dp),
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
+                SearchField(query, onChange = { query = it }, onClear = { query = ""; focus.clearFocus() })
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -224,6 +282,14 @@ class MainActivity : ComponentActivity() {
                 }
                 Spacer(Modifier.height(4.dp))
                 LaunchedEffect(tab) { scroll.scrollTo(0) }
+                if (query.isNotBlank()) {
+                    SearchResults(query) { e ->
+                        focus.clearFocus()
+                        tab = e.tab
+                        query = ""
+                        SettingsNav.go(e)
+                    }
+                } else
                 // Tabwechsel: Inhalt gleitet in Richtung des neuen Tabs ein und blendet über.
                 AnimatedContent(
                     targetState = tab,
@@ -264,6 +330,62 @@ class MainActivity : ComponentActivity() {
 
     private fun edit(t: (IslandSettings) -> IslandSettings) = IslandBus.updateSettings(this, t)
 
+    @Composable
+    private fun SearchField(value: String, onChange: (String) -> Unit, onClear: () -> Unit) {
+        val shape = RoundedCornerShape(50)
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .border(1.dp, CardBorder, shape)
+                .padding(horizontal = 18.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty()) Text("Einstellungen suchen", color = Muted, fontSize = 14.sp)
+                BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    cursorBrush = SolidColor(AppAccent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (value.isNotEmpty()) {
+                Text("✕", color = Muted, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onClear).padding(start = 12.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun SearchResults(query: String, onPick: (SettingEntry) -> Unit) {
+        val results = remember(query) { searchSettings(query) }
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            if (results.isEmpty()) {
+                Text("Nichts gefunden.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp))
+            }
+            results.forEach { e ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPick(e) }
+                        .padding(horizontal = 6.dp, vertical = 12.dp),
+                ) {
+                    Text(e.label, color = Color.White, fontSize = 14.sp)
+                    val crumb = (listOf(TABS[e.tab]) + e.path.filter { it != e.label }).joinToString("  ›  ")
+                    Text(crumb, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 3.dp))
+                }
+            }
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+
     // ---------------------------------------------------------------- START
 
     @Composable
@@ -284,6 +406,16 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault("Version unbekannt")
         }
         Text(ver, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+        val sMain by IslandBus.settings.collectAsState()
+        Card {
+            ToggleRow("Island an/aus (Hauptschalter)", sMain.islandOn) { c -> edit { it.copy(islandOn = c) } }
+            Text(
+                if (sMain.islandOn) "Aus: Die Island verschwindet ganz. Keine Pille, keine Meldungen, nichts Antippbares."
+                else "Die Island ist aus. Schalte sie hier wieder ein.",
+                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
         PillButton("TUTORIAL ANSEHEN", filled = false, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { tutorialOpen = true }
 
         // Update-Hinweis: sucht beim Öffnen (höchstens alle 6 Stunden) oder auf Knopfdruck.
@@ -1575,6 +1707,14 @@ private fun MiniButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true, content: @Composable () -> Unit) {
     var open by rememberSaveable(text) { mutableStateOf(defaultOpen) }
+    val bring = remember { BringIntoViewRequester() }
+    val nav = SettingsNav.req
+    LaunchedEffect(nav?.id) {
+        if (nav != null && text in nav.path) {
+            open = true
+            if (nav.path.lastOrNull() == text && nav.label == null) { delay(380); runCatching { bring.bringIntoView() } }
+        }
+    }
     val rot by animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "chev")
     val shape = RoundedCornerShape(20.dp)
     Spacer(Modifier.height(14.dp))
@@ -1583,6 +1723,7 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
             .fillMaxWidth()
             .clip(shape)
             .border(1.dp, CardBorder, shape)
+            .bringIntoViewRequester(bring)
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 400f)),
     ) {
         Row(
@@ -1607,7 +1748,9 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
             enter = fadeIn(tween(220, delayMillis = 40)),
             exit = fadeOut(tween(120)),
         ) {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) { content() }
+            CompositionLocalProvider(LocalFoldName provides text) {
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) { content() }
+            }
         }
     }
 }
@@ -1636,6 +1779,26 @@ private fun Card(content: @Composable () -> Unit) {
     ) { content() }
 }
 
+private class RowHl(val modifier: Modifier)
+
+/** Zeile, die die Suche gefunden hat: scrollt ins Bild und leuchtet kurz auf. */
+@Composable
+private fun rowHighlight(label: String): RowHl {
+    val nav = SettingsNav.req
+    val fold = LocalFoldName.current
+    val hit = nav != null && nav.label == label && (nav.path.lastOrNull() ?: "") == fold
+    val bring = remember { BringIntoViewRequester() }
+    var flash by remember { mutableStateOf(false) }
+    LaunchedEffect(nav?.id, hit) {
+        if (hit) {
+            delay(520); runCatching { bring.bringIntoView() }
+            flash = true; delay(1500); flash = false
+        }
+    }
+    val bg by animateColorAsState(if (flash) AppAccent.copy(alpha = 0.22f) else Color.Transparent, tween(300), label = "hl")
+    return RowHl(Modifier.bringIntoViewRequester(bring).clip(RoundedCornerShape(10.dp)).background(bg))
+}
+
 @Composable
 private fun SettingSlider(
     label: String,
@@ -1644,7 +1807,8 @@ private fun SettingSlider(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    val hl = rowHighlight(label)
+    Column(Modifier.fillMaxWidth().then(hl.modifier).padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Text(valueText, color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
@@ -1664,8 +1828,9 @@ private fun SettingSlider(
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val hl = rowHighlight(label)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().then(hl.modifier).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))

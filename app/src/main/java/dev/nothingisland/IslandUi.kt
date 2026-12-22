@@ -398,12 +398,12 @@ internal fun IslandHostBody() {
     // Beim Antworten zeichnet das eigene Eingabefenster; die Pille tritt zurück.
     val fullscreenNow by IslandBus.fullscreen.collectAsState()
     val landscapeNow = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val hideNow = ((s.hideFullscreen && fullscreenNow) || (s.hideLandscape && landscapeNow)) &&
-        alert?.kind != Kind.CALL && !preview
+    val hideNow = !s.islandOn || (((s.hideFullscreen && fullscreenNow) || (s.hideLandscape && landscapeNow)) &&
+        alert?.kind != Kind.CALL && !preview)
     val topScope = rememberCoroutineScope()
     TopAlertBubble(
         s = s,
-        alert = if (topAlertOn) alert else null,
+        alert = if (topAlertOn && s.islandOn) alert else null,
         hidden = replying,
         onBusy = { topBusy = it },
         more = 0,
