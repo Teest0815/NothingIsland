@@ -449,6 +449,7 @@ internal fun MediaExpanded(
             }
         }
 
+        MediaGroup(tall, sc) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(mediaTime(pos), color = TextGray, fontFamily = Mono, fontSize = (10f * sc).sp)
             Spacer(Modifier.width((8f * sc).dp))
@@ -526,29 +527,62 @@ internal fun MediaExpanded(
         val fwdLabel = fwdAct?.let { secRe.find(it.title)?.groupValues?.get(1) }?.let { "+$it" } ?: "»"
         val showBack = backAct != null || fallback
         val showFwd = fwdAct != null || fallback
-        WrapRow(tall, (if (tall) 8f else 14f).times(sc).dp) {
+        val backBtn: @Composable () -> Unit = {
             if (showBack) SeekButton(backLabel, sc) {
                 if (backAct != null) backAct.intent?.let { runCatching { it.send() } }
                 else runCatching { mc.transportControls.rewind() }
                 onAction()
             }
+        }
+        val prevBtn: @Composable () -> Unit = {
             TransportButton(TransportIcon.PREV, sc, false) {
                 runCatching { mc.transportControls.skipToPrevious() }; onAction()
             }
+        }
+        val playBtn: @Composable () -> Unit = {
             TransportButton(if (e.playing) TransportIcon.PAUSE else TransportIcon.PLAY, sc, true) {
                 runCatching { if (e.playing) mc.transportControls.pause() else mc.transportControls.play() }
                 onAction()
             }
+        }
+        val nextBtn: @Composable () -> Unit = {
             TransportButton(TransportIcon.NEXT, sc, false) {
                 runCatching { mc.transportControls.skipToNext() }; onAction()
             }
+        }
+        val fwdBtn: @Composable () -> Unit = {
             if (showFwd) SeekButton(fwdLabel, sc) {
                 if (fwdAct != null) fwdAct.intent?.let { runCatching { it.send() } }
                 else runCatching { mc.transportControls.fastForward() }
                 onAction()
             }
         }
+        if (tall) {
+            // Schmaler, hoher Rahmen (Querformat): Hauptreihe aus Zurück, Pause, Weiter; Spulen-Tasten als gleichmäßige zweite Reihe darunter.
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy((10f * sc).dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy((10f * sc).dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { prevBtn(); playBtn(); nextBtn() }
+                if (showBack || showFwd) Row(
+                    horizontalArrangement = Arrangement.spacedBy((14f * sc).dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { backBtn(); fwdBtn() }
+            }
+        } else WrapRow(false, (14f * sc).dp) { backBtn(); prevBtn(); playBtn(); nextBtn(); fwdBtn() }
+        } // MediaGroup
     }
+}
+
+/** Im hohen, schmalen Rahmen (Querformat) gehören Zeitleiste und Tasten zusammen nach unten; sonst unverändert. */
+@Composable
+private fun MediaGroup(tall: Boolean, sc: Float, content: @Composable () -> Unit) {
+    if (tall) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy((10f * sc).dp)) { content() }
+    else content()
 }
 
 /** Aktuelle Textzeile (groß) und die nächste (klein), passend zur Abspielposition. */
