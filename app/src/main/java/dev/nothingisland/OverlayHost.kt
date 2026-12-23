@@ -410,6 +410,8 @@ class OverlayHost(
         }
         dmgr.registerDisplayListener(dl, android.os.Handler(android.os.Looper.getMainLooper()))
         displayListener = dl
+        tapHandler.removeCallbacks(grabWatch)
+        tapHandler.postDelayed(grabWatch, 1000L)
         grabJob = scope.launch {
             combine(IslandBus.grabRect, IslandBus.settings, IslandBus.rotation) { r, _, _ -> r }
                 .collect { applyGrab(it) }
@@ -440,6 +442,7 @@ class OverlayHost(
         layoutJob = null
         grabJob?.cancel()
         grabJob = null
+        tapHandler.removeCallbacksAndMessages(null)
         grabView?.let { v -> runCatching { windowManager?.removeView(v) } }
         grabView = null
         grabParams = null
@@ -682,6 +685,16 @@ class OverlayHost(
     }
 
     private val gHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** Eigener Handler für Tipp-Weitergabe und Wächter: endForward() darf deren Aufgaben nicht löschen (sonst bliebe die Zone berührungslos). */
+    private val tapHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var tapUntil = 0L
+    private val grabWatch = object : Runnable {
+        override fun run() {
+            // Selbstheilung: Zone regelmäßig auf den Sollzustand setzen, außer während Weitergabe oder Tipp.
+            if (!fwd && android.os.SystemClock.uptimeMillis() >= tapUntil) applyGrab(IslandBus.grabRect.value)
+            tapHandler.postDelayed(this, 1000L)
+        }
+    }
     private val gSamples = ArrayList<FloatArray>()
     private var fwd = false
 
@@ -884,22 +897,24 @@ class OverlayHost(
         val svc = a11y() ?: return
         val gp = grabParams ?: return
         val gv = grabView ?: return
-        val restore = Runnable { applyGrab(IslandBus.grabRect.value) }
+        val restore = Runnable { tapUntil = 0L; applyGrab(IslandBus.grabRect.value) }
+        tapUntil = android.os.SystemClock.uptimeMillis() + 450L + dur
         gp.flags = gp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { windowManager?.updateViewLayout(gv, gp) }
-        gHandler.postDelayed({
+        // Rückfall steht von Anfang an fest und hängt an keinem anderen Ablauf.
+        tapHandler.postDelayed(restore, 450L + dur)
+        tapHandler.postDelayed({
             val path = android.graphics.Path().apply { moveTo(x, y) }
             val gesture = android.accessibilityservice.GestureDescription.Builder()
                 .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, dur))
                 .build()
             val ok = runCatching {
                 svc.dispatchGesture(gesture, object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
-                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { gHandler.post(restore) }
-                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { gHandler.post(restore) }
+                    override fun onCompleted(g: android.accessibilityservice.GestureDescription?) { tapHandler.post(restore) }
+                    override fun onCancelled(g: android.accessibilityservice.GestureDescription?) { tapHandler.post(restore) }
                 }, null)
             }.getOrDefault(false)
-            if (!ok) gHandler.post(restore)
-            gHandler.postDelayed(restore, 400 + dur)
+            if (!ok) tapHandler.post(restore)
         }, 25L)
     }
 
