@@ -258,6 +258,15 @@ class OverlayHost(
         var gTime = 0L
         var gMode = 0 // 0 offen, 1 Ziehen nach unten (Island), 2 Wisch wird nach dem Loslassen an die App darunter wiederholt
         var gMoves = 0
+        // Langes Drücken ohne Bewegung: sofort an die App weitergeben (statt erst beim Loslassen); Ziehen danach folgt live.
+        val holdRun = Runnable {
+            if (gMode == 0 && a11y() != null && !liveBroken && !fwd) {
+                IslandBus.zlog("Halten: sofort weitergeben")
+                gMode = 2
+                IslandBus.endPull(true)
+                startForward()
+            }
+        }
         gv.setOnTouchListener { _, ev ->
             val slop = 8f * context.resources.displayMetrics.density
             // Verlauf in Bildschirmkoordinaten merken (Fensterkoordinaten springen, wenn das Fenster verkleinert wird).
@@ -267,6 +276,8 @@ class OverlayHost(
                 MotionEvent.ACTION_DOWN -> {
                     gStart = ev.rawY; gStartX = ev.rawX; gTime = ev.eventTime; gMode = 0
                     gMoves = 0
+                    gHandler.removeCallbacks(holdRun)
+                    gHandler.postDelayed(holdRun, 450L)
                     IslandBus.zlog("DOWN x=${ev.rawX.toInt()} y=${ev.rawY.toInt()}")
                     IslandBus.setPull(0f)
                 }
@@ -286,6 +297,7 @@ class OverlayHost(
                         if (down && far) gMode = 1
                         else if (other && (far || dy < 0f || ax > ay * 2f)) gMode = 2
                         else if (veryFar) gMode = if (dy > ax) 1 else 2
+                        if (gMode != 0) gHandler.removeCallbacks(holdRun)
                         if (gMode != 0) IslandBus.zlog((if (gMode == 1) "Entscheidung: Ziehen nach unten" else "Entscheidung: weitergeben") + " dx=${dx.toInt()} dy=${dy.toInt()}")
                         if (gMode == 2) { IslandBus.endPull(true); startForward() }
                     }
@@ -293,6 +305,7 @@ class OverlayHost(
                     else if (gMode == 2) fwdMove(ev.rawX, ev.rawY)
                 }
                 MotionEvent.ACTION_UP -> {
+                    gHandler.removeCallbacks(holdRun)
                     IslandBus.zlog("UP modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
                     when (gMode) {
                         1 -> IslandBus.endPull(false)
@@ -305,6 +318,7 @@ class OverlayHost(
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    gHandler.removeCallbacks(holdRun)
                     IslandBus.zlog("CANCEL (vom System) modus=$gMode moves=$gMoves dauer=${ev.eventTime - gTime}ms")
                     if (gMode == 2) { armLiftSafety(); onForwardCancel(ev.rawX, ev.rawY) } else IslandBus.endPull(true)
                 }
