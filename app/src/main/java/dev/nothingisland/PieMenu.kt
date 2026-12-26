@@ -436,7 +436,7 @@ internal class PieHost(private val ctx: Context, private val windowType: Int, pr
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
+        ).apply { gravity = Gravity.TOP or Gravity.START; this.x = 0; this.y = 0 }
         if (runCatching { wm.addView(v, lp) }.isSuccess) {
             pie = v; pieParams = lp
             v.begin()
