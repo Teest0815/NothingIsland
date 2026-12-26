@@ -101,6 +101,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import kotlin.math.abs
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawBehind
@@ -473,7 +474,7 @@ class MainActivity : ComponentActivity() {
                 if ((s.pieTop == 3 || s.pieBottom == 3) && !canWrite) {
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Die Helligkeit zu ändern braucht eine Freigabe von Android („Systemeinstellungen ändern"). Ohne sie bleibt dieser Bogen aus.",
+                        "Die Helligkeit zu ändern braucht eine Freigabe von Android (Systemeinstellungen ändern). Ohne sie bleibt dieser Bogen aus.",
                         color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp),
                     )
                     PillButton("FREIGABE ERTEILEN", filled = true, modifier = Modifier.fillMaxWidth()) {
