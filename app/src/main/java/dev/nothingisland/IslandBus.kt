@@ -180,6 +180,9 @@ data class IslandSettings(
     val pieHaptic: Boolean = true,
     val pieHideLand: Boolean = true,
     val pieHideLock: Boolean = true,
+    /** Regler außen am Ring: 0 aus, 1 Medienlautstärke, 2 Klingelton, 3 Helligkeit. */
+    val pieTop: Int = 3,
+    val pieBottom: Int = 1,
     /** Drehender Punktkreis um Symbole bei Meldungen und Aktivitäten. */
     val dotRing: Boolean = true,
     /** Pausierte Musik nach so vielen Minuten ausblenden (0 = nie). */
@@ -772,6 +775,8 @@ object IslandBus {
             pieHaptic = p.getBoolean("pieHaptic", d.pieHaptic),
             pieHideLand = p.getBoolean("pieHideLand", d.pieHideLand),
             pieHideLock = p.getBoolean("pieHideLock", d.pieHideLock),
+            pieTop = p.getInt("pieTop", d.pieTop),
+            pieBottom = p.getInt("pieBottom", d.pieBottom),
             dotRing = p.getBoolean("dotRing", d.dotRing),
             musicHideMin = p.getInt("musicHideMin", d.musicHideMin).coerceIn(0, 120),
             suppressPopups = p.getBoolean("suppressPopups", d.suppressPopups),
@@ -892,6 +897,8 @@ object IslandBus {
             .putBoolean("pieHaptic", s.pieHaptic)
             .putBoolean("pieHideLand", s.pieHideLand)
             .putBoolean("pieHideLock", s.pieHideLock)
+            .putInt("pieTop", s.pieTop)
+            .putInt("pieBottom", s.pieBottom)
             .putBoolean("dotRing", s.dotRing)
             .putInt("musicHideMin", s.musicHideMin)
             .putBoolean("suppressPopups", s.suppressPopups)

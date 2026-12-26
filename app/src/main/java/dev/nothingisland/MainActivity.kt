@@ -53,6 +53,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
@@ -93,6 +97,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import kotlin.math.abs
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -280,15 +289,27 @@ class MainActivity : ComponentActivity() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        if (page == 0) "NOTHING ISLAND" else "KREISMENÜ",
-                        color = Color.White,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        letterSpacing = 3.sp,
+                    AnimatedContent(
+                        targetState = page,
                         modifier = Modifier.weight(1f),
-                    )
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            ContentTransform(
+                                targetContentEnter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 420f)) { it / 2 * dir } + fadeIn(tween(220, delayMillis = 60)),
+                                initialContentExit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 2 * dir } + fadeOut(tween(120)),
+                            )
+                        },
+                        label = "title",
+                    ) { p ->
+                        Text(
+                            if (p == 0) "NOTHING ISLAND" else "KREISMENÜ",
+                            color = Color.White,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            letterSpacing = 3.sp,
+                        )
+                    }
                     if (page == 0) HeaderIconButton(active = searchOpen, onClick = {
                         if (searchOpen) { query = ""; focus.clearFocus() }
                         searchOpen = !searchOpen
@@ -307,17 +328,39 @@ class MainActivity : ComponentActivity() {
                         SearchField(query, onChange = { query = it }, onClose = { query = ""; searchOpen = false; focus.clearFocus() })
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                AnimatedVisibility(
+                    visible = page == 0,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(220, delayMillis = 80)),
+                    exit = shrinkVertically(tween(200)) + fadeOut(tween(120)),
                 ) {
-                    if (page == 0) TABS.forEachIndexed { i, name -> Chip(name, tab == i) { tab = i } }
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TABS.forEachIndexed { i, name -> Chip(name, tab == i) { tab = i } }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 LaunchedEffect(tab) { scroll.scrollTo(0) }
-                if (page == 1) {
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+                AnimatedContent(
+                    targetState = page,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        ContentTransform(
+                            targetContentEnter = slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 360f)) { it / 3 * dir } +
+                                fadeIn(tween(260, delayMillis = 70)) + scaleIn(spring(stiffness = 400f), initialScale = 0.96f),
+                            initialContentExit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 5 * dir } +
+                                fadeOut(tween(140)) + scaleOut(tween(220), targetScale = 0.97f),
+                        )
+                    },
+                    label = "page",
+                ) { pg ->
+                if (pg == 1) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
                         PieTab(s)
                         Spacer(Modifier.height(24.dp))
                     }
@@ -332,7 +375,7 @@ class MainActivity : ComponentActivity() {
                 // Tabwechsel: Inhalt gleitet in Richtung des neuen Tabs ein und blendet über.
                 AnimatedContent(
                     targetState = tab,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
                         val dir = if (targetState > initialState) 1 else -1
                         ContentTransform(
@@ -363,6 +406,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                }
             }
             NothingNavBar(
                 selected = page,
@@ -378,62 +422,99 @@ class MainActivity : ComponentActivity() {
 
     private fun edit(t: (IslandSettings) -> IslandSettings) = IslandBus.updateSettings(this, t)
 
-    /** Seite „Kreismenü": ein Halbring am Bildschirmrand, vom Griff hereinziehen, aufs Stück gleiten, loslassen. */
+    /** Seite „Kreismenü": Vorschau, Griff, Regler, Ringe und Verhalten. */
     @Composable
     private fun PieTab(s: IslandSettings) {
         val acc by IslandBus.accessibilityOverlay.collectAsState()
-        Text(
-            "Ein schmaler Griff am Bildschirmrand. Zieh ihn herein, gleite mit dem Daumen auf ein Stück und lass los. So erreichst du Zurück, Home, Übersicht, Taschenlampe, Lautstärke und mehr mit einer Hand.",
-            color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp),
-        )
+        val canWrite = remember(refresh) { Pie.canBrightness(this@MainActivity) }
+        Reveal(0) { PiePreview(s) }
+        Spacer(Modifier.height(14.dp))
+        Reveal(1) {
+            Text(
+                "Zieh den Griff am Rand herein, gleite mit dem Daumen auf eine Kachel und lass los. Die Bögen außen sind Regler: am Bogen entlang ziehen.",
+                color = Muted, fontSize = 13.sp,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
         if (!acc) {
-            Card {
-                Text(
-                    "Zurück, Home, Übersicht, Benachrichtigungen, Screenshot und Sperren braucht den Barrierefreiheits-Dienst von Nothing Island. Ohne ihn gehen nur Taschenlampe, Medien, Lautstärke, Apps und die anderen Funktionen.",
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
-                )
-                PillButton("DIENST EINSCHALTEN", filled = true, modifier = Modifier.fillMaxWidth()) {
-                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Reveal(2) {
+                Card {
+                    Text(
+                        "Zurück, Home, Übersicht, Benachrichtigungen, Screenshot und Sperren braucht den Barrierefreiheits-Dienst von Nothing Island. Ohne ihn gehen nur Taschenlampe, Medien, Lautstärke, Apps und die anderen Funktionen.",
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+                    )
+                    PillButton("DIENST EINSCHALTEN", filled = true, modifier = Modifier.fillMaxWidth()) {
+                        startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        Reveal(3) {
+            FoldCard("GRIFF", true) {
+                SettingLabel("Seite")
+                SegmentedControl(listOf("LINKS", "RECHTS", "BEIDE"), s.pieSide) { i -> edit { it.copy(pieSide = i) } }
+                Spacer(Modifier.height(8.dp))
+                SettingSlider("Höhe am Rand", "${s.pieY} %", s.pieY.toFloat(), 10f..90f) { v -> edit { it.copy(pieY = v.roundToInt()) } }
+                SettingSlider("Länge des Griffs", "${s.pieSize} dp", s.pieSize.toFloat(), 60f..320f) { v -> edit { it.copy(pieSize = (v / 10f).roundToInt() * 10) } }
+                SettingSlider("Größe des Menüs", "${s.pieScale} %", s.pieScale.toFloat(), 70f..140f) { v -> edit { it.copy(pieScale = (v / 5f).roundToInt() * 5) } }
+                ToggleRow("Griff als dünnen Strich zeigen", s.pieHandle) { c -> edit { it.copy(pieHandle = c) } }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Reveal(4) {
+            FoldCard("REGLER AUSSEN", true) {
+                SettingLabel("Oberer Bogen")
+                SegmentedControl(Pie.sliderNames, s.pieTop) { i -> edit { it.copy(pieTop = i) } }
+                Spacer(Modifier.height(10.dp))
+                SettingLabel("Unterer Bogen")
+                SegmentedControl(Pie.sliderNames, s.pieBottom) { i -> edit { it.copy(pieBottom = i) } }
+                if ((s.pieTop == 3 || s.pieBottom == 3) && !canWrite) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Die Helligkeit zu ändern braucht eine Freigabe von Android („Systemeinstellungen ändern"). Ohne sie bleibt dieser Bogen aus.",
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    PillButton("FREIGABE ERTEILEN", filled = true, modifier = Modifier.fillMaxWidth()) {
+                        startActivity(
+                            Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:$packageName"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(10.dp))
         }
-        FoldCard("GRIFF", true) {
-            Text("Seite", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("LINKS", s.pieSide == 0) { edit { it.copy(pieSide = 0) } }
-                Chip("RECHTS", s.pieSide == 1) { edit { it.copy(pieSide = 1) } }
-                Chip("BEIDE", s.pieSide == 2) { edit { it.copy(pieSide = 2) } }
+        Spacer(Modifier.height(10.dp))
+        Reveal(5) {
+            FoldCard("KACHELN RECHTS", true) {
+                PieRingEditor(s.pieRight, "Gilt für den Griff am rechten Rand.") { v -> edit { it.copy(pieRight = v) } }
             }
-            SettingSlider("Höhe am Rand", "${s.pieY} %", s.pieY.toFloat(), 10f..90f) { v -> edit { it.copy(pieY = v.roundToInt()) } }
-            SettingSlider("Länge des Griffs", "${s.pieSize} dp", s.pieSize.toFloat(), 60f..320f) { v -> edit { it.copy(pieSize = (v / 10f).roundToInt() * 10) } }
-            SettingSlider("Größe des Menüs", "${s.pieScale} %", s.pieScale.toFloat(), 70f..140f) { v -> edit { it.copy(pieScale = (v / 5f).roundToInt() * 5) } }
-            ToggleRow("Griff als dünnen Strich zeigen", s.pieHandle) { c -> edit { it.copy(pieHandle = c) } }
         }
         Spacer(Modifier.height(10.dp))
-        FoldCard("RING RECHTS", true) {
-            PieRingEditor(s.pieRight, "Gilt für den Griff am rechten Rand.") { v -> edit { it.copy(pieRight = v) } }
+        Reveal(6) {
+            FoldCard("KACHELN LINKS", false) {
+                PieRingEditor(s.pieLeft, "Gilt für den Griff am linken Rand.") { v -> edit { it.copy(pieLeft = v) } }
+            }
         }
         Spacer(Modifier.height(10.dp))
-        FoldCard("RING LINKS", false) {
-            PieRingEditor(s.pieLeft, "Gilt für den Griff am linken Rand.") { v -> edit { it.copy(pieLeft = v) } }
-        }
-        Spacer(Modifier.height(10.dp))
-        FoldCard("VERHALTEN", false) {
-            ToggleRow("Vibration beim Auswählen", s.pieHaptic) { c -> edit { it.copy(pieHaptic = c) } }
-            ToggleRow("Im Querformat ausblenden", s.pieHideLand) { c -> edit { it.copy(pieHideLand = c) } }
-            ToggleRow("Auf dem Sperrbildschirm ausblenden", s.pieHideLock) { c -> edit { it.copy(pieHideLock = c) } }
+        Reveal(7) {
+            FoldCard("VERHALTEN", false) {
+                ToggleRow("Vibration beim Auswählen", s.pieHaptic) { c -> edit { it.copy(pieHaptic = c) } }
+                ToggleRow("Im Querformat ausblenden", s.pieHideLand) { c -> edit { it.copy(pieHideLand = c) } }
+                ToggleRow("Auf dem Sperrbildschirm ausblenden", s.pieHideLock) { c -> edit { it.copy(pieHideLock = c) } }
+            }
         }
     }
 
-    /** Liste der Stücke eines Rings: bis zu 8, sortierbar, mit Auswahl neuer Funktionen. */
+    /** Liste der Kacheln eines Rings: bis zu 8, sortierbar, mit Auswahl neuer Funktionen. */
     @Composable
     private fun PieRingEditor(csv: String, hint: String, onChange: (String) -> Unit) {
-        val sel = csv.split(',').filter { it.isNotBlank() }
+        val sel = csv.split(',').filter { it.isNotBlank() && !it.startsWith("slider:") }
         var adding by remember { mutableStateOf(false) }
         fun set(l: List<String>) = onChange(l.joinToString(","))
-        Text(hint + " Die Stücke stehen von oben nach unten.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+        Text(hint + " Die Kacheln stehen von oben nach unten.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
         sel.forEachIndexed { i, key ->
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${i + 1}", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
@@ -445,17 +526,13 @@ class MainActivity : ComponentActivity() {
         }
         if (sel.size < Pie.MAX_SLOTS) {
             Spacer(Modifier.height(8.dp))
-            PillButton(if (adding) "FERTIG" else "STÜCK HINZUFÜGEN", filled = false, modifier = Modifier.fillMaxWidth()) { adding = !adding }
+            PillButton(if (adding) "FERTIG" else "KACHEL HINZUFÜGEN", filled = false, modifier = Modifier.fillMaxWidth()) { adding = !adding }
             if (adding) {
                 fun add(k: String) { set(sel + k); adding = sel.size + 1 < Pie.MAX_SLOTS && adding }
                 Spacer(Modifier.height(6.dp))
-                Text("Schieberegler (zieh nach außen, um lauter zu stellen)", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
-                Pie.sliderKeys.forEach { k ->
-                    Text("+  " + Pie.name(k), color = AppAccent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { add(k) }.padding(vertical = 8.dp))
-                }
                 AppTilePicker(emptyList()) { add(it) }
                 HaDevicePicker(emptyList()) { add(it) }
-                Text("Funktionen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+                SettingLabel("Funktionen")
                 QuickActions.tiles.forEach { tl ->
                     Text("+  " + tl.name, color = AppAccent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { add(tl.key) }.padding(vertical = 8.dp))
                 }
@@ -2263,5 +2340,114 @@ private fun NothingNavBar(selected: Int, items: List<NavItem>, modifier: Modifie
                 }
             }
         }
+    }
+}
+
+
+/** Einblenden mit Verzögerung nach Position: Inhalt gleitet von unten herein. */
+@Composable
+private fun Reveal(index: Int, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(70L + 55L * index); shown = true }
+    val a by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.85f, stiffness = 260f), label = "reveal")
+    Box(Modifier.graphicsLayer { alpha = a.coerceIn(0f, 1f); translationY = (1f - a) * 36.dp.toPx() }) { content() }
+}
+
+@Composable
+private fun SettingLabel(text: String) {
+    Text(text, color = Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+}
+
+/** Auswahl aus wenigen Möglichkeiten als eine durchgehende Pille; die gewählte gleitet farbig mit. */
+@Composable
+private fun SegmentedControl(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val shape = RoundedCornerShape(50)
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).border(1.dp, CardBorder, shape).padding(3.dp)) {
+        val segW = maxWidth / options.size
+        val x by animateDpAsState(segW * selected, spring(dampingRatio = 0.8f, stiffness = 500f), label = "segX")
+        Box(Modifier.offset(x = x).width(segW).height(34.dp).clip(shape).background(Color.White))
+        Row {
+            options.forEachIndexed { i, name ->
+                val fg by animateColorAsState(if (i == selected) Color.Black else Muted, tween(200), label = "segFg")
+                Box(Modifier.weight(1f).height(34.dp).clip(shape).clickable { onSelect(i) }, contentAlignment = Alignment.Center) {
+                    Text(name, color = fg, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 0.5.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Lebendige Vorschau des Kreismenüs: die Hervorhebung wandert durch die Kacheln. */
+@Composable
+private fun PiePreview(s: IslandSettings) {
+    val fromRight = s.pieSide != 0
+    val items = remember(s.pieRight, s.pieLeft, s.pieSide) { Pie.items(if (fromRight) s.pieRight else s.pieLeft) }
+    val n = items.size.coerceAtLeast(1)
+    var hi by remember { mutableIntStateOf(0) }
+    LaunchedEffect(n) { while (true) { delay(1300); hi = (hi + 1) % n } }
+    val idx by animateFloatAsState(hi.toFloat(), spring(dampingRatio = 0.72f, stiffness = 170f), label = "previewIdx")
+    val shape = RoundedCornerShape(24.dp)
+    Box(Modifier.fillMaxWidth().height(210.dp).clip(shape).border(1.dp, CardBorder, shape).background(Color(0xFF0C0C0C))) {
+        Canvas(Modifier.fillMaxSize()) {
+            val d = density
+            val sx = if (fromRight) -1f else 1f
+            val ax = if (fromRight) size.width else 0f
+            val ay = size.height / 2f
+            val rr = 92f * d
+            val r1 = 40f * d
+            val sw = 20f * d
+            val sr0 = rr + 8f * d
+            val step = 180f / n
+            val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            val tilePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { pathEffect = android.graphics.CornerPathEffect(11f * d) }
+            drawIntoCanvas { cv ->
+                val c = cv.nativeCanvas
+                // Regler
+                fun arc(pa: Float, pb: Float, color: Int) {
+                    val mid = sr0 + sw / 2f
+                    val rect = android.graphics.RectF(ax - mid, ay - mid, ax + mid, ay + mid)
+                    fp.style = android.graphics.Paint.Style.STROKE; fp.strokeCap = android.graphics.Paint.Cap.ROUND; fp.strokeWidth = sw; fp.color = color
+                    c.drawArc(rect, if (fromRight) 180f - pb else pa, pb - pa, false, fp)
+                }
+                if (s.pieTop in 1..3) { arc(-84f, -8f, android.graphics.Color.argb(230, 28, 28, 28)); arc(-84f, -50f, android.graphics.Color.argb(235, 236, 236, 232)) }
+                if (s.pieBottom in 1..3) { arc(8f, 84f, android.graphics.Color.argb(230, 28, 28, 28)); arc(50f, 84f, android.graphics.Color.argb(235, 236, 236, 232)) }
+                for (i in 0 until n) {
+                    val mid = -90f + (i + 0.5f) * step
+                    val a1 = mid - step / 2f + 1.6f
+                    val a2 = mid + step / 2f - 1.6f
+                    val start = if (fromRight) 180f - a2 else a1
+                    val h = (1f - abs(i - idx)).coerceIn(0f, 1f)
+                    val path = android.graphics.Path()
+                    val ro = android.graphics.RectF(ax - rr, ay - rr, ax + rr, ay + rr)
+                    val ri = android.graphics.RectF(ax - r1, ay - r1, ax + r1, ay + r1)
+                    path.arcTo(ro, start, a2 - a1); path.arcTo(ri, start + (a2 - a1), -(a2 - a1)); path.close()
+                    c.save()
+                    val g = 1f + 0.06f * h
+                    c.scale(g, g, ax, ay)
+                    val base = android.graphics.Color.rgb(30, 30, 30)
+                    val hl = android.graphics.Color.rgb(240, 240, 240)
+                    tilePaint.color = androidx.core.graphics.ColorUtils.blendARGB(base, hl, h)
+                    c.drawPath(path, tilePaint)
+                    val rad = Math.toRadians(mid.toDouble())
+                    val rm = (rr + r1) / 2f
+                    val cx = ax + sx * rm * kotlin.math.cos(rad).toFloat()
+                    val cy = ay + rm * kotlin.math.sin(rad).toFloat()
+                    items.getOrNull(i)?.icon?.let { bmp ->
+                        val z = 20f * d
+                        val ip = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                        if (items[i].tint) ip.colorFilter = android.graphics.PorterDuffColorFilter(if (h > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+                        c.drawBitmap(bmp, null, android.graphics.RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), ip)
+                    }
+                    c.restore()
+                }
+                fp.style = android.graphics.Paint.Style.FILL; fp.color = android.graphics.Color.rgb(20, 20, 20)
+                c.drawCircle(ax, ay, 34f * d, fp)
+            }
+        }
+        Text(
+            items.getOrNull(idx.roundToInt().coerceIn(0, n - 1))?.name?.uppercase() ?: "",
+            color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp,
+            modifier = Modifier.align(if (fromRight) Alignment.TopStart else Alignment.TopEnd).padding(16.dp),
+        )
     }
 }
