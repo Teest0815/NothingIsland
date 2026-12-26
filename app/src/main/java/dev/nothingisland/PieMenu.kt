@@ -69,6 +69,26 @@ internal object Pie {
 
     fun canBrightness(ctx: Context) = Settings.System.canWrite(ctx)
 
+    fun blend(a: Int, b: Int, t: Float): Int {
+        val k = t.coerceIn(0f, 1f)
+        fun ch(x: Int, y: Int) = (x + (y - x) * k).toInt().coerceIn(0, 255)
+        return Color.argb(ch(Color.alpha(a), Color.alpha(b)), ch(Color.red(a), Color.red(b)), ch(Color.green(a), Color.green(b)), ch(Color.blue(a), Color.blue(b)))
+    }
+
+    /** Farben im Stil von Material You aus dem Hintergrundbild: [hell, Kachel, Spur, Symbol auf hell, Symbol auf dunkel]. */
+    fun palette(ctx: Context): IntArray {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            runCatching {
+                val l = ctx.getColor(android.R.color.system_accent1_200)
+                val a8 = ctx.getColor(android.R.color.system_accent1_800)
+                val a9 = ctx.getColor(android.R.color.system_accent1_900)
+                val black = Color.rgb(8, 10, 9)
+                return intArrayOf(l, blend(a8, black, 0.6f), blend(a9, black, 0.45f), blend(a9, black, 0.2f), ctx.getColor(android.R.color.system_accent1_100))
+            }
+        }
+        return intArrayOf(Color.rgb(168, 213, 169), Color.rgb(28, 43, 33), Color.rgb(22, 34, 26), Color.rgb(20, 52, 30), Color.rgb(214, 238, 216))
+    }
+
     fun readSlider(ctx: Context, kind: Int): Float = runCatching {
         when (kind) {
             1, 2 -> {
@@ -141,6 +161,9 @@ internal class PieView(
     private val open = Spr(0f, 0f, 1f)
     private val os = Array(n) { Spr() }
     private val sl = Spr()
+    private val hi = Spr()
+    private val hiA = Spr()
+    private val pal = Pie.palette(ctx)
     private val hov = Array(n) { Spr() }
     private val lab = Spr()
     private var t0 = 0L
@@ -168,6 +191,7 @@ internal class PieView(
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tile = Paint(Paint.ANTI_ALIAS_FLAG).apply { pathEffect = CornerPathEffect(15f * d * sc) }
+    private val blob = Paint(Paint.ANTI_ALIAS_FLAG).apply { pathEffect = CornerPathEffect(22f * d * sc) }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER }
@@ -203,17 +227,19 @@ internal class PieView(
             last = now
             val el = now - t0
             if (!closing) {
-                for (i in 0 until n) if (el >= i * 24L) os[i].t = 1f
-                if (el >= 110L) sl.t = 1f
+                for (i in 0 until n) if (el >= i * 11L) os[i].t = 1f
+                if (el >= 70L) sl.t = 1f
             }
             open.step(dt, 380f, 24f)
             os.forEach { it.step(dt, 430f, 22f) }
             sl.step(dt, 300f, 22f)
             hov.forEach { it.step(dt, 520f, 30f) }
+            hi.step(dt, 330f, 24f)
+            hiA.step(dt, 420f, 30f)
             lab.step(dt, 520f, 28f)
             invalidate()
             if (closing && open.x < 0.02f && os.all { it.x < 0.03f } && !closedSent) { closedSent = true; running = false; onClosed(); return }
-            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled()
+            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled() && hi.settled() && hiA.settled()
             if (done) running = false else postOnAnimation(this)
         }
     }
@@ -244,6 +270,10 @@ internal class PieView(
             sel = ns
             slActive = nSlider
             hov.forEachIndexed { i, s -> s.t = if (i == sel) 1f else 0f }
+            if (sel >= 0) {
+                if (hiA.x < 0.08f) { hi.x = sel.toFloat(); hi.v = 0f }
+                hi.t = sel.toFloat(); hiA.t = 1f
+            } else hiA.t = 0f
             if (sel >= 0) { labelText = items[sel].name; lab.t = 1f }
             else if (slActive == 0) lab.t = 0f
             if (changed && (sel >= 0 || slActive > 0) && haptic) QuickActions.haptic(ctx, 1)
@@ -271,6 +301,7 @@ internal class PieView(
         sl.t = 0f
         os.forEach { it.t = 0f }
         hov.forEach { it.t = 0f }
+        hiA.t = 0f
         lab.t = 0f
         sel = -1; slActive = 0
         kick()
@@ -286,18 +317,15 @@ internal class PieView(
         val o = open.x
         val oa = o.coerceIn(0f, 1f)
         if (oa <= 0.003f) return
-        fill.style = Paint.Style.FILL
-        fill.color = Color.argb((0.5f * oa * 255).toInt(), 0, 0, 0)
-        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        val light = pal[0]; val tileC = pal[1]; val onLight = pal[3]; val onDark = pal[4]
+        val k = 0.55f + 0.45f * o
+        c.save()
+        c.scale(k, k, ax, ay)
 
         // Mittelscheibe mit Uhrzeit
-        c.save()
-        c.scale(0.6f + 0.4f * o, 0.6f + 0.4f * o, ax, ay)
-        fill.color = Color.argb((0.94f * oa * 255).toInt(), 20, 20, 20)
+        fill.style = Paint.Style.FILL
+        fill.color = Pie.blend(tileC, Color.BLACK, 0.25f).let { Color.argb((0.95f * oa * 255).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
         c.drawCircle(ax, ay, r0, fill)
-        stroke.color = Color.argb((0.18f * oa * 255).toInt(), 255, 255, 255)
-        stroke.strokeWidth = 1f * d
-        c.drawCircle(ax, ay, r0, stroke)
         big.textSize = 17f * d * sc
         big.color = Color.argb((oa * 255).toInt(), 255, 255, 255)
         small.textSize = 10f * d * sc
@@ -305,116 +333,138 @@ internal class PieView(
         val tx = ax + sx * r0 * 0.42f
         c.drawText(timeText, tx, ay + 2f * d, big)
         c.drawText(dateText, tx, ay + 16f * d * sc, small)
-        c.restore()
 
-        // Kacheln
         val gap = 1.6f
-        val order = (0 until n).sortedBy { if (it == hov.indices.maxByOrNull { k -> hov[k].x }) 1 else 0 }
-        for (i in order) {
+        rectO.set(ax - rr, ay - rr, ax + rr, ay + rr)
+        rectI.set(ax - r1, ay - r1, ax + r1, ay + r1)
+        // dunkle Kacheln
+        for (i in 0 until n) {
             val s = os[i].x.coerceAtLeast(0f)
             if (s <= 0.004f) continue
-            val h = hov[i].x.coerceIn(0f, 1.2f)
             val mid = -90f + (i + 0.5f) * step
             val a1 = mid - step / 2f + gap
             val a2 = mid + step / 2f - gap
             val start = if (fromRight) 180f - a2 else a1
             val sweep = a2 - a1
-            val grow = 1f + 0.07f * h
             c.save()
-            c.scale(s * grow, s * grow, ax, ay)
+            c.scale(s, s, ax, ay)
             path.reset()
-            rectO.set(ax - rr, ay - rr, ax + rr, ay + rr)
-            rectI.set(ax - r1, ay - r1, ax + r1, ay + r1)
             path.arcTo(rectO, start, sweep)
             path.arcTo(rectI, start + sweep, -sweep)
             path.close()
-            val hv = h.coerceIn(0f, 1f)
             val alpha = s.coerceIn(0f, 1f)
             tile.style = Paint.Style.FILL
-            tile.color = mix(Color.argb((0.92f * alpha * 255).toInt(), 28, 28, 28), Color.argb((alpha * 255).toInt(), 240, 240, 240), hv)
+            tile.color = Color.argb((0.96f * alpha * oa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
             c.drawPath(path, tile)
+            c.restore()
+        }
+        // helle Hervorhebung: gleitet zwischen den Kacheln
+        val ha = hiA.x.coerceIn(0f, 1f)
+        if (ha > 0.01f) {
+            val mid = -90f + (hi.x + 0.5f) * step
+            val half = step / 2f * 1.22f
+            val a1 = mid - half
+            val a2 = mid + half
+            val start = if (fromRight) 180f - a2 else a1
+            val sweep = a2 - a1
+            val ro = rr + 9f * d * sc
+            val ri = (r1 - 7f * d * sc).coerceAtLeast(r0 * 0.9f)
+            val rO = RectF(ax - ro, ay - ro, ax + ro, ay + ro)
+            val rI = RectF(ax - ri, ay - ri, ax + ri, ay + ri)
+            path.reset()
+            path.arcTo(rO, start, sweep)
+            path.arcTo(rI, start + sweep, -sweep)
+            path.close()
+            blob.style = Paint.Style.FILL
+            blob.color = Color.argb((ha * oa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
+            c.drawPath(path, blob)
+        }
+        // Symbole: dunkel, wo die Hervorhebung liegt
+        for (i in 0 until n) {
+            val s = os[i].x.coerceIn(0f, 1f)
+            if (s <= 0.02f) continue
+            val mid = -90f + (i + 0.5f) * step
+            val cover = ((1f - abs(i - hi.x)) * ha).coerceIn(0f, 1f)
             val rad = Math.toRadians(mid.toDouble())
-            val rm = (rr + r1) / 2f
+            val rm = (rr + r1) / 2f + 2f * d * cover
             val cx = ax + sx * rm * cos(rad).toFloat()
             val cy = ay + rm * sin(rad).toFloat()
             items[i].icon?.let { bmp ->
-                val z = 26f * d * sc
-                val dark = items[i].tint && hv > 0.5f
-                icon.colorFilter = if (items[i].tint) PorterDuffColorFilter(if (dark) Color.BLACK else Color.WHITE, PorterDuff.Mode.SRC_IN) else null
-                icon.alpha = (alpha * 255).toInt()
+                val z = 25f * d * sc * (0.9f + 0.1f * s) * (1f + 0.14f * cover)
+                icon.colorFilter = if (items[i].tint) PorterDuffColorFilter(Pie.blend(onDark, onLight, cover), PorterDuff.Mode.SRC_IN) else null
+                icon.alpha = (s * oa * 255).toInt()
                 c.drawBitmap(bmp, null, RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), icon)
             }
-            c.restore()
         }
-
         // Regler außen
         val sa = sl.x.coerceIn(0f, 1f)
         if (sa > 0.004f) {
             c.save()
-            c.scale(0.85f + 0.15f * sl.x, 0.85f + 0.15f * sl.x, ax, ay)
-            if (topOk) slider(c, true, valTop, topIcon, sa)
-            if (botOk) slider(c, false, valBot, botIcon, sa)
+            c.scale(0.88f + 0.12f * sl.x, 0.88f + 0.12f * sl.x, ax, ay)
+            if (topOk) slider(c, true, valTop, topIcon, sa * oa)
+            if (botOk) slider(c, false, valBot, botIcon, sa * oa)
             c.restore()
         }
+        c.restore()
 
-        // Beschriftung ganz oben
+        // Beschriftung über dem Ring
         val la = lab.x.coerceIn(0f, 1f)
         if (la > 0.01f && labelText.isNotEmpty()) {
             big.textSize = 14f * d
             val tw = big.measureText(labelText)
             val ph = 40f * d
             val pw = tw + 40f * d
-            val cx = width / 2f
-            val cy = 82f * d + (1f - la) * -10f * d
-            val k = 0.85f + 0.15f * lab.x
+            val cx = (ax + sx * rr * 0.55f).coerceIn(pw / 2 + 12f * d, width - pw / 2 - 12f * d)
+            val baseY = (ay - (sr0 + sw) - 34f * d * sc).coerceAtLeast(76f * d)
+            val cy = baseY + (1f - la) * 10f * d
+            val kk = 0.88f + 0.12f * lab.x
             c.save()
-            c.scale(k, k, cx, cy)
+            c.scale(kk, kk, cx, cy)
             fill.color = Color.argb((la * 255).toInt(), 244, 244, 240)
             c.drawRoundRect(RectF(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2), ph / 2, ph / 2, fill)
             big.color = Color.argb((la * 255).toInt(), 12, 12, 12)
             c.drawText(labelText, cx, cy + 5f * d, big)
             c.restore()
         }
-        // Finger
+        // Finger als weicher grauer Punkt
         if (armed && !closing) {
-            fill.color = Color.argb((0.28f * oa * 255).toInt(), 255, 255, 255)
-            c.drawCircle(fx, fy, 9f * d, fill)
+            fill.color = Color.argb((0.62f * oa * 255).toInt(), 200, 200, 200)
+            c.drawCircle(fx, fy, 8f * d, fill)
         }
     }
 
-    /** Ein Regler als Bogen außen: Spur dunkel, Füllung hell, Symbol sitzt am Griff. */
+    /** Ein Regler als Bogen außen: Spur dunkel, Füllung hell vom Randende bis zum Griff, Symbol sitzt am Griff. */
     private fun slider(c: Canvas, top: Boolean, v: Float, ic: Bitmap?, a: Float) {
         val mid = sr0 + sw / 2f
         rectA.set(ax - mid, ay - mid, ax + mid, ay + mid)
         val pa = if (top) -84f else 8f
         val pb = if (top) -8f else 84f
-        val active = (if (top) slActive == 1 else slActive == 2)
         stroke.strokeWidth = sw
-        stroke.color = Color.argb((0.88f * a * 255).toInt(), 24, 24, 24)
+        stroke.color = Color.argb((0.96f * a * 255).toInt(), Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
         arcDraw(c, rectA, pa, pb, stroke)
         val kp = if (top) -84f + 76f * v else 84f - 76f * v
-        // Füllung vom Randende bis zum Griff
         val fa = if (top) -84f else kp
         val fb = if (top) kp else 84f
         if (fb - fa > 0.5f) {
-            stroke.color = Color.argb((a * (if (active) 255 else 225)).toInt(), 238, 238, 234)
+            stroke.color = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
             arcDraw(c, rectA, fa, fb, stroke)
         }
+        // dünner Strich am Randende
+        val ea = if (top) -88f else 88f
+        val er = Math.toRadians(ea.toDouble())
+        stroke.strokeWidth = 3f * d
+        stroke.color = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
+        c.drawLine(
+            ax + sx * (sr0 - 4f * d) * cos(er).toFloat(), ay + (sr0 - 4f * d) * sin(er).toFloat(),
+            ax + sx * (sr0 + sw + 4f * d) * cos(er).toFloat(), ay + (sr0 + sw + 4f * d) * sin(er).toFloat(), stroke,
+        )
         val rad = Math.toRadians(kp.toDouble())
         val kx = ax + sx * mid * cos(rad).toFloat()
         val ky = ay + mid * sin(rad).toFloat()
-        // Griff-Strich quer zum Bogen
-        stroke.strokeWidth = 3f * d
-        stroke.color = Color.argb((a * 255).toInt(), 255, 255, 255)
-        val ix = ax + sx * (sr0 - 3f * d) * cos(rad).toFloat()
-        val iy = ay + (sr0 - 3f * d) * sin(rad).toFloat()
-        val ox = ax + sx * (sr0 + sw + 3f * d) * cos(rad).toFloat()
-        val oy = ay + (sr0 + sw + 3f * d) * sin(rad).toFloat()
-        c.drawLine(ix, iy, ox, oy, stroke)
         ic?.let { bmp ->
-            val z = 18f * d * sc
-            val onLight = v > 0.1f
-            icon.colorFilter = PorterDuffColorFilter(if (onLight) Color.rgb(20, 20, 20) else Color.WHITE, PorterDuff.Mode.SRC_IN)
+            val z = 17f * d * sc
+            val dark = v > 0.1f
+            icon.colorFilter = PorterDuffColorFilter(if (dark) pal[3] else pal[4], PorterDuff.Mode.SRC_IN)
             icon.alpha = (a * 255).toInt()
             c.drawBitmap(bmp, null, RectF(kx - z / 2, ky - z / 2, kx + z / 2, ky + z / 2), icon)
         }
@@ -457,7 +507,8 @@ private class HandleView(ctx: Context, private val right: Boolean) : View(ctx) {
         val x1 = (if (right) width - inset - bw else inset) + shift
         val len = (height - 12f * d) * (1f - 0.65f * prog.coerceIn(0f, 1f))
         val top = (height - len) / 2f
-        p.color = Color.argb(((1f - prog.coerceIn(0f, 1f)) * 130).toInt(), 255, 255, 255)
+        val lc = Pie.palette(context)[0]
+        p.color = Color.argb(((1f - prog.coerceIn(0f, 1f)) * 235).toInt(), Color.red(lc), Color.green(lc), Color.blue(lc))
         c.drawRoundRect(RectF(x1, top, x1 + bw, top + len), bw / 2, bw / 2, p)
     }
 }

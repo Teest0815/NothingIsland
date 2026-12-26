@@ -2387,6 +2387,8 @@ private fun PiePreview(s: IslandSettings) {
     var hi by remember { mutableIntStateOf(0) }
     LaunchedEffect(n) { while (true) { delay(1300); hi = (hi + 1) % n } }
     val idx by animateFloatAsState(hi.toFloat(), spring(dampingRatio = 0.72f, stiffness = 170f), label = "previewIdx")
+    val pctx = androidx.compose.ui.platform.LocalContext.current
+    val pal = remember(pctx) { Pie.palette(pctx) }
     val shape = RoundedCornerShape(24.dp)
     Box(Modifier.fillMaxWidth().height(210.dp).clip(shape).border(1.dp, CardBorder, shape).background(Color(0xFF0C0C0C))) {
         Canvas(Modifier.fillMaxSize()) {
@@ -2410,8 +2412,8 @@ private fun PiePreview(s: IslandSettings) {
                     fp.style = android.graphics.Paint.Style.STROKE; fp.strokeCap = android.graphics.Paint.Cap.ROUND; fp.strokeWidth = sw; fp.color = color
                     c.drawArc(rect, if (fromRight) 180f - pb else pa, pb - pa, false, fp)
                 }
-                if (s.pieTop in 1..3) { arc(-84f, -8f, android.graphics.Color.argb(230, 28, 28, 28)); arc(-84f, -50f, android.graphics.Color.argb(235, 236, 236, 232)) }
-                if (s.pieBottom in 1..3) { arc(8f, 84f, android.graphics.Color.argb(230, 28, 28, 28)); arc(50f, 84f, android.graphics.Color.argb(235, 236, 236, 232)) }
+                if (s.pieTop in 1..3) { arc(-84f, -8f, pal[2]); arc(-84f, -50f, pal[0]) }
+                if (s.pieBottom in 1..3) { arc(8f, 84f, pal[2]); arc(50f, 84f, pal[0]) }
                 for (i in 0 until n) {
                     val mid = -90f + (i + 0.5f) * step
                     val a1 = mid - step / 2f + 1.6f
@@ -2425,8 +2427,8 @@ private fun PiePreview(s: IslandSettings) {
                     c.save()
                     val g = 1f + 0.06f * h
                     c.scale(g, g, ax, ay)
-                    val base = android.graphics.Color.rgb(30, 30, 30)
-                    val hl = android.graphics.Color.rgb(240, 240, 240)
+                    val base = pal[1]
+                    val hl = pal[0]
                     tilePaint.color = androidx.core.graphics.ColorUtils.blendARGB(base, hl, h)
                     c.drawPath(path, tilePaint)
                     val rad = Math.toRadians(mid.toDouble())
@@ -2436,13 +2438,13 @@ private fun PiePreview(s: IslandSettings) {
                     items.getOrNull(i)?.icon?.let { bmp ->
                         val z = 20f * d
                         val ip = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-                        if (items[i].tint) ip.colorFilter = android.graphics.PorterDuffColorFilter(if (h > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+                        if (items[i].tint) ip.colorFilter = android.graphics.PorterDuffColorFilter(Pie.blend(pal[4], pal[3], h), android.graphics.PorterDuff.Mode.SRC_IN)
                         c.drawBitmap(bmp, null, android.graphics.RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), ip)
                     }
                     c.restore()
                 }
                 fp.style = android.graphics.Paint.Style.FILL; fp.color = android.graphics.Color.rgb(20, 20, 20)
-                c.drawCircle(ax, ay, 34f * d, fp)
+                c.drawCircle(ax, ay, 34f * d, fp.also { it.color = Pie.blend(pal[1], android.graphics.Color.BLACK, 0.25f) })
             }
         }
         Text(
