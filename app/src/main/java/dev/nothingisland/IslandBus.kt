@@ -168,6 +168,18 @@ data class IslandSettings(
     val lpBar: Boolean = false,
     /** Hauptschalter: aus = die Island ist komplett weg (keine Pille, keine Meldungen, keine Touch-Fläche). */
     val islandOn: Boolean = true,
+    /** Kreismenü am Bildschirmrand (eigener Bereich, unabhängig von der Island). */
+    val pieOn: Boolean = false,
+    val pieSide: Int = 1, // 0 links, 1 rechts, 2 beide
+    val pieY: Int = 55, // Höhe des Griffs in % der Bildschirmhöhe
+    val pieSize: Int = 120, // Länge des Griffs in dp
+    val pieScale: Int = 100, // Größe des Menüs in %
+    val pieRight: String = "back,home,recents,notifs,qs,torch",
+    val pieLeft: String = "m_prev,m_play,m_next,slider:media,qr,shot",
+    val pieHandle: Boolean = true,
+    val pieHaptic: Boolean = true,
+    val pieHideLand: Boolean = true,
+    val pieHideLock: Boolean = true,
     /** Drehender Punktkreis um Symbole bei Meldungen und Aktivitäten. */
     val dotRing: Boolean = true,
     /** Pausierte Musik nach so vielen Minuten ausblenden (0 = nie). */
@@ -438,6 +450,9 @@ object IslandBus {
     /** true, solange der Barrierefreiheits-Dienst die Island über der Statusleiste zeichnet. */
     private val _accessibilityOverlay = MutableStateFlow(false)
     val accessibilityOverlay: StateFlow<Boolean> = _accessibilityOverlay.asStateFlow()
+
+    /** Der laufende Barrierefreiheits-Dienst (für Zurück, Home, Übersicht ... aus dem Kreismenü und den Aktionen). */
+    @Volatile var a11yService: android.accessibilityservice.AccessibilityService? = null
 
     fun setAccessibilityOverlay(value: Boolean) {
         _accessibilityOverlay.value = value
@@ -746,6 +761,17 @@ object IslandBus {
             lpPulse = p.getBoolean("lpPulse", d.lpPulse),
             lpBar = p.getBoolean("lpBar", d.lpBar),
             islandOn = p.getBoolean("islandOn", d.islandOn),
+            pieOn = p.getBoolean("pieOn", d.pieOn),
+            pieSide = p.getInt("pieSide", d.pieSide),
+            pieY = p.getInt("pieY", d.pieY),
+            pieSize = p.getInt("pieSize", d.pieSize),
+            pieScale = p.getInt("pieScale", d.pieScale),
+            pieRight = p.getString("pieRight", d.pieRight) ?: d.pieRight,
+            pieLeft = p.getString("pieLeft", d.pieLeft) ?: d.pieLeft,
+            pieHandle = p.getBoolean("pieHandle", d.pieHandle),
+            pieHaptic = p.getBoolean("pieHaptic", d.pieHaptic),
+            pieHideLand = p.getBoolean("pieHideLand", d.pieHideLand),
+            pieHideLock = p.getBoolean("pieHideLock", d.pieHideLock),
             dotRing = p.getBoolean("dotRing", d.dotRing),
             musicHideMin = p.getInt("musicHideMin", d.musicHideMin).coerceIn(0, 120),
             suppressPopups = p.getBoolean("suppressPopups", d.suppressPopups),
@@ -855,6 +881,17 @@ object IslandBus {
             .putBoolean("lpPulse", s.lpPulse)
             .putBoolean("lpBar", s.lpBar)
             .putBoolean("islandOn", s.islandOn)
+            .putBoolean("pieOn", s.pieOn)
+            .putInt("pieSide", s.pieSide)
+            .putInt("pieY", s.pieY)
+            .putInt("pieSize", s.pieSize)
+            .putInt("pieScale", s.pieScale)
+            .putString("pieRight", s.pieRight)
+            .putString("pieLeft", s.pieLeft)
+            .putBoolean("pieHandle", s.pieHandle)
+            .putBoolean("pieHaptic", s.pieHaptic)
+            .putBoolean("pieHideLand", s.pieHideLand)
+            .putBoolean("pieHideLock", s.pieHideLock)
             .putBoolean("dotRing", s.dotRing)
             .putInt("musicHideMin", s.musicHideMin)
             .putBoolean("suppressPopups", s.suppressPopups)

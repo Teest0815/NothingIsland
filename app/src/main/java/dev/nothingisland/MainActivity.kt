@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.animation.core.Spring
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -254,6 +257,7 @@ class MainActivity : ComponentActivity() {
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var query by rememberSaveable { mutableStateOf("") }
         var searchOpen by rememberSaveable { mutableStateOf(false) }
+        var page by rememberSaveable { mutableIntStateOf(0) } // 0 Island, 1 Kreismenü
         val scroll = rememberScrollState()
         val focus = LocalFocusManager.current
         // Der Suchauftrag gilt nur kurz (Karten aufklappen, hinscrollen, aufleuchten), danach verschwindet er.
@@ -262,11 +266,13 @@ class MainActivity : ComponentActivity() {
             if (navReq != null) { delay(4000); if (SettingsNav.req?.id == navReq.id) SettingsNav.req = null }
         }
         androidx.compose.runtime.key(IslandTheme.signature) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
-                    .statusBarsPadding(),
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(bottom = 84.dp),
             ) {
                 Spacer(Modifier.height(10.dp)) // die Island sitzt in der Statusleiste, der Titel beginnt direkt darunter
                 Row(
@@ -275,7 +281,7 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        "NOTHING ISLAND",
+                        if (page == 0) "NOTHING ISLAND" else "KREISMENÜ",
                         color = Color.White,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -283,16 +289,16 @@ class MainActivity : ComponentActivity() {
                         letterSpacing = 3.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    HeaderIconButton(active = searchOpen, onClick = {
+                    if (page == 0) HeaderIconButton(active = searchOpen, onClick = {
                         if (searchOpen) { query = ""; focus.clearFocus() }
                         searchOpen = !searchOpen
                     }) { c -> SearchGlyph(c) }
-                    HeaderIconButton(active = s.islandOn, accentFill = true, onClick = {
-                        edit { it.copy(islandOn = !s.islandOn) }
+                    HeaderIconButton(active = if (page == 0) s.islandOn else s.pieOn, accentFill = true, onClick = {
+                        if (page == 0) edit { it.copy(islandOn = !s.islandOn) } else edit { it.copy(pieOn = !s.pieOn) }
                     }) { c -> PowerGlyph(c) }
                 }
                 AnimatedVisibility(
-                    visible = searchOpen,
+                    visible = searchOpen && page == 0,
                     enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(200)),
                     exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
                 ) {
@@ -306,11 +312,16 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TABS.forEachIndexed { i, name -> Chip(name, tab == i) { tab = i } }
+                    if (page == 0) TABS.forEachIndexed { i, name -> Chip(name, tab == i) { tab = i } }
                 }
                 Spacer(Modifier.height(14.dp))
                 LaunchedEffect(tab) { scroll.scrollTo(0) }
-                if (query.isNotBlank()) {
+                if (page == 1) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+                        PieTab(s)
+                        Spacer(Modifier.height(24.dp))
+                    }
+                } else if (query.isNotBlank()) {
                     SearchResults(query) { e ->
                         focus.clearFocus()
                         tab = e.tab
@@ -353,10 +364,104 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            NothingNavBar(
+                selected = page,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                items = listOf(
+                    NavItem("Island") { c -> IslandGlyph(c) },
+                    NavItem("Kreismenü") { c -> PieGlyph(c) },
+                ),
+            ) { i -> focus.clearFocus(); page = i }
+            }
         }
     }
 
     private fun edit(t: (IslandSettings) -> IslandSettings) = IslandBus.updateSettings(this, t)
+
+    /** Seite „Kreismenü": ein Halbring am Bildschirmrand, vom Griff hereinziehen, aufs Stück gleiten, loslassen. */
+    @Composable
+    private fun PieTab(s: IslandSettings) {
+        val acc by IslandBus.accessibilityOverlay.collectAsState()
+        Text(
+            "Ein schmaler Griff am Bildschirmrand. Zieh ihn herein, gleite mit dem Daumen auf ein Stück und lass los. So erreichst du Zurück, Home, Übersicht, Taschenlampe, Lautstärke und mehr mit einer Hand.",
+            color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp),
+        )
+        if (!acc) {
+            Card {
+                Text(
+                    "Zurück, Home, Übersicht, Benachrichtigungen, Screenshot und Sperren braucht den Barrierefreiheits-Dienst von Nothing Island. Ohne ihn gehen nur Taschenlampe, Medien, Lautstärke, Apps und die anderen Funktionen.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+                )
+                PillButton("DIENST EINSCHALTEN", filled = true, modifier = Modifier.fillMaxWidth()) {
+                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        FoldCard("GRIFF", true) {
+            Text("Seite", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("LINKS", s.pieSide == 0) { edit { it.copy(pieSide = 0) } }
+                Chip("RECHTS", s.pieSide == 1) { edit { it.copy(pieSide = 1) } }
+                Chip("BEIDE", s.pieSide == 2) { edit { it.copy(pieSide = 2) } }
+            }
+            SettingSlider("Höhe am Rand", "${s.pieY} %", s.pieY.toFloat(), 10f..90f) { v -> edit { it.copy(pieY = v.roundToInt()) } }
+            SettingSlider("Länge des Griffs", "${s.pieSize} dp", s.pieSize.toFloat(), 60f..320f) { v -> edit { it.copy(pieSize = (v / 10f).roundToInt() * 10) } }
+            SettingSlider("Größe des Menüs", "${s.pieScale} %", s.pieScale.toFloat(), 70f..140f) { v -> edit { it.copy(pieScale = (v / 5f).roundToInt() * 5) } }
+            ToggleRow("Griff als dünnen Strich zeigen", s.pieHandle) { c -> edit { it.copy(pieHandle = c) } }
+        }
+        Spacer(Modifier.height(10.dp))
+        FoldCard("RING RECHTS", true) {
+            PieRingEditor(s.pieRight, "Gilt für den Griff am rechten Rand.") { v -> edit { it.copy(pieRight = v) } }
+        }
+        Spacer(Modifier.height(10.dp))
+        FoldCard("RING LINKS", false) {
+            PieRingEditor(s.pieLeft, "Gilt für den Griff am linken Rand.") { v -> edit { it.copy(pieLeft = v) } }
+        }
+        Spacer(Modifier.height(10.dp))
+        FoldCard("VERHALTEN", false) {
+            ToggleRow("Vibration beim Auswählen", s.pieHaptic) { c -> edit { it.copy(pieHaptic = c) } }
+            ToggleRow("Im Querformat ausblenden", s.pieHideLand) { c -> edit { it.copy(pieHideLand = c) } }
+            ToggleRow("Auf dem Sperrbildschirm ausblenden", s.pieHideLock) { c -> edit { it.copy(pieHideLock = c) } }
+        }
+    }
+
+    /** Liste der Stücke eines Rings: bis zu 8, sortierbar, mit Auswahl neuer Funktionen. */
+    @Composable
+    private fun PieRingEditor(csv: String, hint: String, onChange: (String) -> Unit) {
+        val sel = csv.split(',').filter { it.isNotBlank() }
+        var adding by remember { mutableStateOf(false) }
+        fun set(l: List<String>) = onChange(l.joinToString(","))
+        Text(hint + " Die Stücke stehen von oben nach unten.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+        sel.forEachIndexed { i, key ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
+                Text(Pie.name(key), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                MiniButton("▲", i > 0) { set(sel.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) }) }
+                MiniButton("▼", i < sel.size - 1) { set(sel.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) }) }
+                MiniButton("✕", true) { set(sel.filterIndexed { j, _ -> j != i }) }
+            }
+        }
+        if (sel.size < Pie.MAX_SLOTS) {
+            Spacer(Modifier.height(8.dp))
+            PillButton(if (adding) "FERTIG" else "STÜCK HINZUFÜGEN", filled = false, modifier = Modifier.fillMaxWidth()) { adding = !adding }
+            if (adding) {
+                fun add(k: String) { set(sel + k); adding = sel.size + 1 < Pie.MAX_SLOTS && adding }
+                Spacer(Modifier.height(6.dp))
+                Text("Schieberegler (zieh nach außen, um lauter zu stellen)", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+                Pie.sliderKeys.forEach { k ->
+                    Text("+  " + Pie.name(k), color = AppAccent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { add(k) }.padding(vertical = 8.dp))
+                }
+                AppTilePicker(emptyList()) { add(it) }
+                HaDevicePicker(emptyList()) { add(it) }
+                Text("Funktionen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+                QuickActions.tiles.forEach { tl ->
+                    Text("+  " + tl.name, color = AppAccent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { add(tl.key) }.padding(vertical = 8.dp))
+                }
+            }
+        }
+    }
 
     @Composable
     private fun SearchField(value: String, onChange: (String) -> Unit, onClose: () -> Unit) {
@@ -1850,6 +1955,30 @@ private fun PowerGlyph(color: Color) {
     }
 }
 
+@Composable
+private fun IslandGlyph(color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val sw = w * 0.09f
+        drawRoundRect(color, Offset(w * 0.06f, w * 0.3f), Size(w * 0.88f, w * 0.4f), androidx.compose.ui.geometry.CornerRadius(w * 0.2f), style = Stroke(sw))
+        drawCircle(color, w * 0.065f, Offset(w * 0.5f, w * 0.5f))
+    }
+}
+
+@Composable
+private fun PieGlyph(color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val sw = w * 0.1f
+        val r = w * 0.62f
+        val c = Offset(w * 0.1f, w * 0.5f)
+        for (a in listOf(-66f, -22f, 22f)) {
+            drawArc(color, a, 44f - 12f, false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        drawCircle(color, w * 0.07f, c)
+    }
+}
+
 private class RowHl(val modifier: Modifier)
 
 /** Zeile, die die Suche gefunden hat: scrollt ins Bild und leuchtet kurz auf. */
@@ -2083,4 +2212,56 @@ private fun GradientBar(label: String, brush: Brush, fraction: Float, thumb: Col
             },
     )
     Spacer(Modifier.height(6.dp))
+}
+
+
+class NavItem(val label: String, val glyph: @Composable (Color) -> Unit)
+
+/**
+ * Untere Leiste im Nothing-Stil (wie in der Trainings-App): eine schwebende, runde Pille mit Rahmen. Die gewählte Seite
+ * ist ausgefüllt (hell auf dunkel) und zeigt ihren Namen in Monospace, die anderen nur das Symbol.
+ */
+@Composable
+private fun NothingNavBar(selected: Int, items: List<NavItem>, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    Box(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(CircleShape)
+                .background(Color(0xFF1A1A1A))
+                .border(1.dp, CardBorder, CircleShape)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { i, item ->
+                val sel = i == selected
+                val bg by animateColorAsState(if (sel) Color.White else Color.Transparent, tween(250), label = "navBg")
+                val fg by animateColorAsState(if (sel) Color.Black else Muted, tween(250), label = "navFg")
+                val weight by animateFloatAsState(if (sel) 2.4f else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "navWeight")
+                Row(
+                    Modifier.weight(weight)
+                        .clip(CircleShape)
+                        .background(bg)
+                        .clickable { onSelect(i) }
+                        .padding(vertical = 13.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    item.glyph(fg)
+                    AnimatedVisibility(visible = sel) {
+                        Text(
+                            item.label.uppercase(),
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

@@ -437,10 +437,15 @@ class OverlayHost(
                     applyLayout(a[0] as IslandSettings, a[1] as Triple<Float, Float, Float>, a[2] as FloatArray, a[3] as Int, a[4] as FloatArray)
                 }
         }
+        if (pieHost == null) pieHost = PieHost(context, windowType, scope).also { it.start() }
         return true
     }
 
+    private var pieHost: PieHost? = null
+
     fun remove() {
+        pieHost?.stop()
+        pieHost = null
         probeJob?.cancel()
         probeJob = null
         probeRunning = false

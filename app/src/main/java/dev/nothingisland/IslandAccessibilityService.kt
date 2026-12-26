@@ -22,6 +22,7 @@ class IslandAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         IslandBus.loadPrefs(this)
+        IslandBus.a11yService = this
         A11yGuard.markWanted(this, true)
         KeepAliveService.start(this)
         val h = OverlayHost(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, scope)
@@ -49,6 +50,7 @@ class IslandAccessibilityService : AccessibilityService() {
     private fun cleanup() {
         host?.remove()
         host = null
+        IslandBus.a11yService = null
         IslandBus.setAccessibilityOverlay(false)
     }
 }

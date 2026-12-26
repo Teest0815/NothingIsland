@@ -320,7 +320,41 @@ object QuickActions {
     private fun settingsTile(key: String, name: String, label: String, icon: String, action: String, fallback: String? = null) =
         QuickTile(key, name, { label }, icon, { false }, { c -> open(c, action, fallback); true })
 
+    /** Systemaktion über den Barrierefreiheits-Dienst (Zurück, Home, Übersicht ...). */
+    fun globalAction(ctx: Context, code: Int): Boolean {
+        val svc = IslandBus.a11yService
+        if (svc == null) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(ctx, "Dafür den Barrierefreiheits-Dienst von Nothing Island einschalten", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return false
+        }
+        return runCatching { svc.performGlobalAction(code) }.getOrDefault(false)
+    }
+
+    private fun mediaKey(ctx: Context, key: Int) {
+        runCatching {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key))
+        }
+    }
+
+    private fun sys(key: String, name: String, label: String, icon: String, code: Int) =
+        QuickTile(key, name, { label }, icon, { false }, { c -> globalAction(c, code); false })
+
     val tiles: List<QuickTile> = listOf(
+        sys("back", "Zurück", "ZURÜCK", "arrow_back", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK),
+        sys("home", "Home", "HOME", "house", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME),
+        sys("recents", "Übersicht (letzte Apps)", "APPS", "recents", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS),
+        sys("notifs", "Benachrichtigungen", "MELDUNGEN", "bell", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS),
+        sys("qs", "Schnelleinstellungen von Android", "SCHNELL", "sliders", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS),
+        sys("lock", "Bildschirm sperren", "SPERREN", "lock", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN),
+        sys("shot", "Screenshot", "SHOT", "shot", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT),
+        sys("powermenu", "Ausschaltmenü", "POWER", "power", android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG),
+        QuickTile("m_play", "Musik: Wiedergabe / Pause", { "PLAY" }, "play", { false }, { c -> mediaKey(c, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); false }),
+        QuickTile("m_next", "Musik: nächstes Lied", { "WEITER" }, "skip_next", { false }, { c -> mediaKey(c, android.view.KeyEvent.KEYCODE_MEDIA_NEXT); false }),
+        QuickTile("m_prev", "Musik: voriges Lied", { "ZURÜCK" }, "skip_prev", { false }, { c -> mediaKey(c, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS); false }),
         QuickTile("qr", "QR-Scanner", { "QR" }, "qr", { false }, { c -> QrScanner.start(c); false }),
         QuickTile("torch", "Taschenlampe", { "LAMPE" }, "torch", { _torch.value }, { c -> toggleTorch(c); false }),
         QuickTile(
@@ -923,6 +957,39 @@ object QuickActions {
             r.forEach { c.drawArc(RectF(cx - it, cy - it, cx + it, cy + it), start, sweep, false, line) }
         }
         when (type) {
+            "arrow_back" -> {
+                c.drawLine(74f, 48f, 24f, 48f, line); c.drawLine(24f, 48f, 46f, 26f, line); c.drawLine(24f, 48f, 46f, 70f, line)
+            }
+            "house" -> {
+                c.drawPath(poly(48f, 12f, 86f, 46f, 74f, 46f, 74f, 84f, 22f, 84f, 22f, 46f, 10f, 46f), fill)
+                c.drawRoundRect(RectF(40f, 58f, 56f, 84f), 3f, 3f, clear)
+            }
+            "recents" -> c.drawRoundRect(RectF(20f, 20f, 76f, 76f), 14f, 14f, line)
+            "sliders" -> {
+                for ((i, y) in listOf(26f, 48f, 70f).withIndex()) {
+                    c.drawLine(14f, y, 82f, y, line)
+                    c.drawCircle(30f + i * 18f, y, 9f, fill)
+                }
+            }
+            "lock" -> {
+                c.drawArc(RectF(28f, 8f, 68f, 52f), 180f, 180f, false, line)
+                c.drawLine(28f, 30f, 28f, 46f, line); c.drawLine(68f, 30f, 68f, 46f, line)
+                c.drawRoundRect(RectF(18f, 44f, 78f, 88f), 9f, 9f, fill)
+                c.drawCircle(48f, 62f, 6f, clear); c.drawRect(RectF(45f, 62f, 51f, 76f), clear)
+            }
+            "shot" -> {
+                for ((x, y, dx, dy) in listOf(listOf(14f, 14f, 1f, 1f), listOf(82f, 14f, -1f, 1f), listOf(14f, 82f, 1f, -1f), listOf(82f, 82f, -1f, -1f))) {
+                    c.drawLine(x, y, x + 20f * dx, y, line); c.drawLine(x, y, x, y + 20f * dy, line)
+                }
+                c.drawRoundRect(RectF(34f, 34f, 62f, 62f), 5f, 5f, fill)
+            }
+            "power" -> {
+                c.drawArc(RectF(18f, 22f, 78f, 82f), -60f, 300f, false, line)
+                c.drawLine(48f, 10f, 48f, 46f, line)
+            }
+            "play" -> c.drawPath(poly(30f, 16f, 82f, 48f, 30f, 80f), fill)
+            "skip_next" -> { c.drawPath(poly(20f, 20f, 62f, 48f, 20f, 76f), fill); c.drawLine(76f, 20f, 76f, 76f, line) }
+            "skip_prev" -> { c.drawPath(poly(76f, 20f, 34f, 48f, 76f, 76f), fill); c.drawLine(20f, 20f, 20f, 76f, line) }
             "qr" -> {
                 c.drawRoundRect(RectF(12f, 12f, 40f, 40f), 6f, 6f, line)
                 c.drawRoundRect(RectF(56f, 12f, 84f, 40f), 6f, 6f, line)
