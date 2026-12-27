@@ -2644,8 +2644,8 @@ private fun PiePreview(s: IslandSettings) {
                     fp.style = android.graphics.Paint.Style.STROKE; fp.strokeCap = android.graphics.Paint.Cap.ROUND; fp.strokeWidth = sw; fp.color = color
                     c.drawArc(rect, if (fromRight) 180f - pb else pa, pb - pa, false, fp)
                 }
-                if (s.pieTop in 1..3) { arc(-90f, -6f, pal[2]); arc(-90f, -46f, pal[5]) }
-                if (s.pieBottom in 1..3) { arc(6f, 90f, pal[2]); arc(46f, 90f, pal[5]) }
+                if (s.pieTop in 1..3) { arc(-84f, -6f, pal[2]); arc(-84f, -46f, pal[5]) }
+                if (s.pieBottom in 1..3) { arc(6f, 84f, pal[2]); arc(46f, 84f, pal[5]) }
                 for (i in 0 until n) {
                     val mid = -90f + (i + 0.5f) * step
                     val h = (1f - abs(i - idx)).coerceIn(0f, 1f)
