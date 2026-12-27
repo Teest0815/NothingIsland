@@ -220,6 +220,8 @@ internal class PieView(
     private val rr = 142f * d * sc
     private val sw = 28f * d * sc
     private val sr0 = rr + 16f * d * sc
+    private val sr0min = rr + 6f * d * sc
+    private val sg = Spr()
     private val sx = if (fromRight) -1f else 1f
     private val n = items.size.coerceAtLeast(1)
     private val step = 180f / n
@@ -328,6 +330,7 @@ internal class PieView(
                 }
             }
             fo.step(dt, 340f, 26f)
+            sg.step(dt, 380f, 30f)
             subOs.forEach { it.step(dt, 420f, 24f) }
             subHov.forEach { it.step(dt, 760f, 42f) }
             open.step(dt, 380f, 24f)
@@ -339,7 +342,7 @@ internal class PieView(
             lab.step(dt, 520f, 28f)
             invalidate()
             if (closing && open.x < 0.02f && os.all { it.x < 0.03f } && !closedSent) { closedSent = true; running = false; onClosed(); return }
-            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled() && hi.settled() && hiA.settled() && fo.settled() && subOs.all { it.settled() } && subHov.all { it.settled() } && dwellIdx < 0
+            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled() && hi.settled() && hiA.settled() && fo.settled() && sg.settled() && subOs.all { it.settled() } && subHov.all { it.settled() } && dwellIdx < 0
             if (done) running = false else postOnAnimation(this)
         }
     }
@@ -437,8 +440,8 @@ internal class PieView(
         var nSlider = 0
         if (armed && dist >= r0 * 0.7f) {
             if (dist > rr + 6f * d * sc && (topOk || botOk)) {
-                if (phi < -6f && topOk) nSlider = 1
-                else if (phi > 6f && botOk) nSlider = 2
+                if (phi < -2f && topOk) nSlider = 1
+                else if (phi > 2f && botOk) nSlider = 2
             } else if (abs(phi) <= 100f) {
                 val pc = phi.coerceIn(-89.9f, 89.9f)
                 ns = (0 until n).firstOrNull { pc >= ta0[it] && pc < ta1[it] } ?: ((pc + 90f) / step).toInt().coerceIn(0, n - 1)
@@ -449,6 +452,7 @@ internal class PieView(
             sel = ns
             slActive = nSlider
             hov.forEachIndexed { i, s -> s.t = if (i == sel) 1f else 0f }
+            sg.t = if (sel >= 0) 1f else 0f
             dwellIdx = if (ns >= 0 && items[ns].sub.isNotEmpty()) ns else -1
             dwellT = SystemClock.uptimeMillis()
             if (sel >= 0) { labelText = items[sel].name + (if (items[sel].sub.isNotEmpty()) " ›" else ""); lab.t = 1f }
@@ -457,7 +461,7 @@ internal class PieView(
         }
         if (slActive > 0) {
             val kind = if (slActive == 1) topKind else bottomKind
-            val v = if (slActive == 1) ((phi.coerceIn(-80f, -14f) + 80f) / 66f) else ((80f - phi.coerceIn(14f, 80f)) / 66f)
+            val v = if (slActive == 1) ((phi.coerceIn(-80f, -6f) + 80f) / 74f) else ((80f - phi.coerceIn(6f, 80f)) / 74f)
             val f = v.coerceIn(0f, 1f)
             val cur = if (slActive == 1) valTop else valBot
             if (abs(f - cur) > 0.004f) {
@@ -650,17 +654,18 @@ internal class PieView(
 
     /** Ein Regler als Bogen außen: Spur dunkel, Füllung hell vom Randende bis zum Griff, Symbol sitzt am Griff. */
     private fun slider(c: Canvas, top: Boolean, v: Float, ic: Bitmap?, a: Float) {
-        val mid = sr0 + sw / 2f
+        val s0 = sr0min + (sr0 - sr0min) * sg.x.coerceIn(0f, 1f)
+        val mid = s0 + sw / 2f
         rectA.set(ax - mid, ay - mid, ax + mid, ay + mid)
-        val pa = if (top) -80f else 14f
-        val pb = if (top) -14f else 80f
+        val pa = if (top) -80f else 6f
+        val pb = if (top) -6f else 80f
         stroke.strokeWidth = sw
         stroke.strokeCap = Paint.Cap.ROUND
         stroke.color = Color.argb((0.97f * a * 255).toInt(), Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
         arcDraw(c, rectA, pa, pb, stroke)
         // 0 liegt am Rand (oben bzw. unten), 100 in der Mitte
         val startA = if (top) -80f else 80f
-        val farA = if (top) -14f else 14f
+        val farA = if (top) -6f else 6f
         val dir = if (farA > startA) 1f else -1f
         val kp = startA + (farA - startA) * v
         val lightC = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
@@ -693,8 +698,8 @@ internal class PieView(
         stroke.strokeWidth = 3.4f * d
         stroke.color = lightC
         c.drawLine(
-            ax + sx * (sr0 - 5f * d) * cos(kr).toFloat(), ay + (sr0 - 5f * d) * sin(kr).toFloat(),
-            ax + sx * (sr0 + sw + 5f * d) * cos(kr).toFloat(), ay + (sr0 + sw + 5f * d) * sin(kr).toFloat(), stroke,
+            ax + sx * (s0 - 5f * d) * cos(kr).toFloat(), ay + (s0 - 5f * d) * sin(kr).toFloat(),
+            ax + sx * (s0 + sw + 5f * d) * cos(kr).toFloat(), ay + (s0 + sw + 5f * d) * sin(kr).toFloat(), stroke,
         )
         // Symbol am Anfang des Bogens
         val sr2 = Math.toRadians(startA.toDouble())
