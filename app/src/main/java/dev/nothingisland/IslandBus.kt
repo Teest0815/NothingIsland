@@ -180,6 +180,16 @@ data class IslandSettings(
     val pieHaptic: Boolean = true,
     /** Akzentfarbe des Kreismenüs: 0 = Systemfarbe (Material You), sonst ARGB. */
     val pieColor: Int = 0,
+    val pieCorner: Int = 14,
+    val pieGap: Int = 20,
+    val pieScrim: Int = 100,
+    val pieRing: Int = 82,
+    val pieSliderW: Int = 28,
+    val pieGrow: Int = 60,
+    val pieTileAlpha: Int = 97,
+    val pieIconSize: Int = 25,
+    val pieClock: Boolean = true,
+    val pieLabel: Boolean = true,
     val pieHideLand: Boolean = true,
     val pieHideLock: Boolean = true,
     /** Regler außen am Ring: 0 aus, 1 Medienlautstärke, 2 Klingelton, 3 Helligkeit. */
@@ -776,6 +786,16 @@ object IslandBus {
             pieHandle = p.getBoolean("pieHandle", d.pieHandle),
             pieHaptic = p.getBoolean("pieHaptic", d.pieHaptic),
             pieColor = p.getInt("pieColor", d.pieColor),
+            pieCorner = p.getInt("pieCorner", d.pieCorner),
+            pieGap = p.getInt("pieGap", d.pieGap),
+            pieScrim = p.getInt("pieScrim", d.pieScrim),
+            pieRing = p.getInt("pieRing", d.pieRing),
+            pieSliderW = p.getInt("pieSliderW", d.pieSliderW),
+            pieGrow = p.getInt("pieGrow", d.pieGrow),
+            pieTileAlpha = p.getInt("pieTileAlpha", d.pieTileAlpha),
+            pieIconSize = p.getInt("pieIconSize", d.pieIconSize),
+            pieClock = p.getBoolean("pieClock", d.pieClock),
+            pieLabel = p.getBoolean("pieLabel", d.pieLabel),
             pieHideLand = p.getBoolean("pieHideLand", d.pieHideLand),
             pieHideLock = p.getBoolean("pieHideLock", d.pieHideLock),
             pieTop = p.getInt("pieTop", d.pieTop),
@@ -899,6 +919,16 @@ object IslandBus {
             .putBoolean("pieHandle", s.pieHandle)
             .putBoolean("pieHaptic", s.pieHaptic)
             .putInt("pieColor", s.pieColor)
+            .putInt("pieCorner", s.pieCorner)
+            .putInt("pieGap", s.pieGap)
+            .putInt("pieScrim", s.pieScrim)
+            .putInt("pieRing", s.pieRing)
+            .putInt("pieSliderW", s.pieSliderW)
+            .putInt("pieGrow", s.pieGrow)
+            .putInt("pieTileAlpha", s.pieTileAlpha)
+            .putInt("pieIconSize", s.pieIconSize)
+            .putBoolean("pieClock", s.pieClock)
+            .putBoolean("pieLabel", s.pieLabel)
             .putBoolean("pieHideLand", s.pieHideLand)
             .putBoolean("pieHideLock", s.pieHideLock)
             .putInt("pieTop", s.pieTop)

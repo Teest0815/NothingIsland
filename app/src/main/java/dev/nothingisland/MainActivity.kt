@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +112,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -510,6 +512,33 @@ class MainActivity : ComponentActivity() {
         }
         Spacer(Modifier.height(10.dp))
         Reveal(4) {
+            FoldCard("DESIGN", false) {
+                SettingSlider("Rundung der Kacheln", "${s.pieCorner} dp", s.pieCorner.toFloat(), 0f..30f) { v -> edit { it.copy(pieCorner = v.roundToInt()) } }
+                SettingSlider("Abstand der Kacheln", "%.1f°".format(s.pieGap / 10f), s.pieGap.toFloat(), 0f..60f) { v -> edit { it.copy(pieGap = (v / 2f).roundToInt() * 2) } }
+                SettingSlider("Dicke des Rings", "${s.pieRing} dp", s.pieRing.toFloat(), 50f..100f) { v -> edit { it.copy(pieRing = v.roundToInt()) } }
+                SettingSlider("Dicke der Regler", "${s.pieSliderW} dp", s.pieSliderW.toFloat(), 16f..40f) { v -> edit { it.copy(pieSliderW = v.roundToInt()) } }
+                SettingSlider("Größe der Symbole", "${s.pieIconSize} dp", s.pieIconSize.toFloat(), 16f..36f) { v -> edit { it.copy(pieIconSize = v.roundToInt()) } }
+                SettingSlider("Wachsen der Kachel", "${s.pieGrow} %", s.pieGrow.toFloat(), 0f..120f) { v -> edit { it.copy(pieGrow = (v / 5f).roundToInt() * 5) } }
+                SettingSlider("Deckkraft der Kacheln", "${s.pieTileAlpha} %", s.pieTileAlpha.toFloat(), 40f..100f) { v -> edit { it.copy(pieTileAlpha = v.roundToInt()) } }
+                SettingSlider("Abdunkeln dahinter", "${s.pieScrim} %", s.pieScrim.toFloat(), 0f..130f) { v -> edit { it.copy(pieScrim = (v / 5f).roundToInt() * 5) } }
+                ToggleRow("Uhr in der Mitte", s.pieClock) { c -> edit { it.copy(pieClock = c) } }
+                ToggleRow("Beschriftung oben", s.pieLabel) { c -> edit { it.copy(pieLabel = c) } }
+                Spacer(Modifier.height(6.dp))
+                PillButton("STANDARD WIEDERHERSTELLEN", filled = false, modifier = Modifier.fillMaxWidth()) {
+                    val dflt = IslandSettings()
+                    edit {
+                        it.copy(
+                            pieCorner = dflt.pieCorner, pieGap = dflt.pieGap, pieRing = dflt.pieRing, pieSliderW = dflt.pieSliderW,
+                            pieIconSize = dflt.pieIconSize, pieGrow = dflt.pieGrow, pieTileAlpha = dflt.pieTileAlpha, pieScrim = dflt.pieScrim,
+                            pieClock = dflt.pieClock, pieLabel = dflt.pieLabel,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Reveal(4) {
             FoldCard("REGLER AUSSEN", true) {
                 SettingLabel("Oberer Bogen")
                 SegmentedControl(Pie.sliderNames, s.pieTop) { i -> edit { it.copy(pieTop = i) } }
@@ -607,8 +636,9 @@ class MainActivity : ComponentActivity() {
     private fun PieFolderEditor(key: String, onChange: (String) -> Unit) {
         val name = Pie.folderName(key)
         val keys = Pie.folderKeys(key)
+        val icon = Pie.folderIcon(key)
         var adding by remember { mutableStateOf(false) }
-        fun upd(n: String, l: List<String>) = onChange(Pie.folderKey(n, l))
+        fun upd(n: String, l: List<String>, ic: String = icon) = onChange(Pie.folderKey(n, l, ic))
         Column(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 10.dp)) {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, CardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
@@ -623,8 +653,24 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            SettingLabel("Symbol")
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("grid", "folder", "star", "music", "bulb", "gear", "plug", "scene", "camera", "note", "wifi", "bell", "printer", "sun").forEach { ic ->
+                    val on = ic == icon
+                    Box(
+                        Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (on) Color.White else Color.Transparent)
+                            .border(1.dp, if (on) Color.White else CardBorder, RoundedCornerShape(14.dp))
+                            .clickable { upd(name, keys, ic) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(QuickActions.icon(ic), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(if (on) Color.Black else Color.White))
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
-            if (keys.isEmpty()) Text("Der Ordner ist leer. Füge Kacheln hinzu, dann öffnet er sich im Menü, wenn du kurz auf ihm verweilst.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+            if (keys.isEmpty()) Text("Der Ordner ist leer. Füge Kacheln hinzu. Im Menü öffnest du ihn, indem du auf seiner Kachel weiter nach außen wischst.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
             keys.forEachIndexed { i, k ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(Pie.name(k), color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -2506,8 +2552,9 @@ private fun PiePreview(s: IslandSettings) {
             val ax = if (fromRight) size.width else 0f
             val ay = size.height / 2f
             val rr = 92f * d
-            val r1 = 42f * d
-            val sw = 20f * d
+            val r1 = (rr - s.pieRing * 0.65f * d).coerceAtLeast(24f * d)
+            val sw = s.pieSliderW * 0.7f * d
+            val pgap = s.pieGap / 10f
             val sr0 = rr + 8f * d
             val step = 180f / n
             val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -2535,13 +2582,13 @@ private fun PiePreview(s: IslandSettings) {
                 for (i in 0 until n) {
                     val mid = -90f + (i + 0.5f) * step
                     val h = (1f - abs(i - idx)).coerceIn(0f, 1f)
-                    Pie.sectorPath(path, ax, ay, sx, r1, rr, mid - step / 2f + 2f, mid + step / 2f - 2f, 11f * d)
+                    Pie.sectorPath(path, ax, ay, sx, r1, rr, mid - step / 2f + pgap, mid + step / 2f - pgap, s.pieCorner * 0.78f * d)
                     tilePaint.style = android.graphics.Paint.Style.FILL
-                    tilePaint.color = pal[1]
+                    tilePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(pal[1], (s.pieTileAlpha * 2.55f).toInt().coerceIn(0, 255))
                     c.drawPath(path, tilePaint)
                     if (h > 0.02f) {
-                        val half = step / 2f - 2f + step / 2f * 0.17f * h
-                        Pie.sectorPath(path, ax, ay, sx, r1 - 2f * d * h, rr + 5f * d * h, mid - half, mid + half, 12f * d)
+                        val half = step / 2f - pgap + step / 2f * 0.17f * h
+                        Pie.sectorPath(path, ax, ay, sx, r1, rr + 5f * d * h, mid - half, mid + half, s.pieCorner * 0.78f * d)
                         tilePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(pal[0], (h * 255).toInt())
                         c.drawPath(path, tilePaint)
                     }

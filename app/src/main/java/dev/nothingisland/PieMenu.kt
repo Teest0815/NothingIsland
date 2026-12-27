@@ -57,15 +57,18 @@ internal object Pie {
     val sliderNames = listOf("AUS", "MEDIEN", "KLINGELTON", "HELLIGKEIT")
 
     fun isFolder(key: String) = key.startsWith("fld:")
-    fun folderName(key: String) = key.removePrefix("fld:").substringBefore('~')
+    private fun folderHead(key: String) = key.removePrefix("fld:").substringBefore('~')
+    fun folderName(key: String) = folderHead(key).substringBefore('|')
+    fun folderIcon(key: String) = folderHead(key).substringAfter('|', "").ifBlank { "grid" }
     fun folderKeys(key: String): List<String> = key.removePrefix("fld:").split('~').drop(1).filter { it.isNotBlank() }
-    fun folderKey(name: String, keys: List<String>) = "fld:" + name.filter { it !in ",~:|" } + keys.joinToString("") { "~$it" }
+    fun folderKey(name: String, keys: List<String>, icon: String = "grid") =
+        "fld:" + name.filter { it !in ",~:|" } + (if (icon != "grid") "|$icon" else "") + keys.joinToString("") { "~$it" }
     fun name(key: String): String = if (isFolder(key)) folderName(key).ifBlank { "Ordner" } else (QuickActions.tile(key)?.name ?: key)
 
     fun items(csv: String): List<PieItem> = csv.split(',').filter { it.isNotBlank() && !it.startsWith("slider:") }.take(MAX_SLOTS).mapNotNull { key ->
         if (isFolder(key)) {
             val subs = items(folderKeys(key).filter { !isFolder(it) }.joinToString(","))
-            return@mapNotNull PieItem(key, name(key), QuickActions.icon("app").asAndroidBitmap(), true, subs)
+            return@mapNotNull PieItem(key, name(key), QuickActions.icon(folderIcon(key)).asAndroidBitmap(), true, subs)
         }
         val t = QuickActions.tile(key) ?: return@mapNotNull null
         if (key.startsWith("app:")) {
@@ -215,10 +218,14 @@ internal class PieView(
 
     private val d = ctx.resources.displayMetrics.density
     private val sc = scalePct / 100f
-    private val r0 = 56f * d * sc
-    private val r1 = 60f * d * sc
+    private val st = IslandBus.settings.value
     private val rr = 142f * d * sc
-    private val sw = 28f * d * sc
+    private val r1 = rr - st.pieRing.coerceIn(40, 110) * d * sc
+    private val r0 = minOf(56f * d * sc, r1 - 4f * d * sc)
+    private val sw = st.pieSliderW.coerceIn(12, 44) * d * sc
+    private val cr = st.pieCorner.coerceIn(0, 32) * d * sc
+    private val grow = st.pieGrow / 100f
+    private val tAlpha = st.pieTileAlpha.coerceIn(20, 100) / 100f
     private val sr0 = rr + 16f * d * sc
     private val sr0min = rr + 6f * d * sc
     private val sg = Spr()
@@ -277,7 +284,7 @@ internal class PieView(
     private val scrimM = Matrix()
     private val scrimShader = RadialGradient(
         0f, 0f, (sr0 + sw) * 1.9f,
-        intArrayOf(Color.argb(185, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.argb(0, 0, 0, 0)),
+        intArrayOf(Color.argb((185 * st.pieScrim / 100f).toInt().coerceIn(0, 255), 0, 0, 0), Color.argb((120 * st.pieScrim / 100f).toInt().coerceIn(0, 255), 0, 0, 0), Color.argb(0, 0, 0, 0)),
         floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
     )
     private val scrimPaint = Paint().apply { shader = scrimShader }
@@ -351,10 +358,10 @@ internal class PieView(
 
     private fun layout() {
         var tot = 0f
-        for (i in 0 until n) tot += 1f + 0.6f * hov[i].x.coerceIn(0f, 1.15f)
+        for (i in 0 until n) tot += 1f + grow * hov[i].x.coerceIn(0f, 1.15f)
         var acc = 0f
         for (i in 0 until n) {
-            val w = 1f + 0.6f * hov[i].x.coerceIn(0f, 1.15f)
+            val w = 1f + grow * hov[i].x.coerceIn(0f, 1.15f)
             ta0[i] = -90f + 180f * acc / tot
             acc += w
             ta1[i] = -90f + 180f * acc / tot
@@ -436,6 +443,12 @@ internal class PieView(
         val phi = phiOf(dx, dy)
         if (folderIdx >= 0) { updateFolder(dist, phi); kick(); return }
         layout()
+        if (armed && sel in 0 until n && items[sel].sub.isNotEmpty() && dist > rr + 8f * d * sc && phi >= ta0[sel] - 4f && phi <= ta1[sel] + 4f) {
+            openFolder(sel)
+            updateFolder(dist, phi)
+            kick()
+            return
+        }
         var ns = -1
         var nSlider = 0
         if (armed && dist >= r0 * 0.7f) {
@@ -453,7 +466,7 @@ internal class PieView(
             slActive = nSlider
             hov.forEachIndexed { i, s -> s.t = if (i == sel) 1f else 0f }
             sg.t = if (sel >= 0) 1f else 0f
-            dwellIdx = if (ns >= 0 && items[ns].sub.isNotEmpty()) ns else -1
+            dwellIdx = -1
             dwellT = SystemClock.uptimeMillis()
             if (sel >= 0) { labelText = items[sel].name + (if (items[sel].sub.isNotEmpty()) " ›" else ""); lab.t = 1f }
             else if (slActive == 0) lab.t = 0f
@@ -524,17 +537,16 @@ internal class PieView(
         fill.style = Paint.Style.FILL
         fill.color = Pie.blend(tileC, Color.BLACK, 0.25f).let { Color.argb((0.95f * oa * (1f - 0.7f * fm) * 255).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
         c.drawCircle(ax, ay, r0, fill)
-        big.textSize = 13f * d * sc
-        big.color = Color.argb((oa * (1f - fm) * 255).toInt(), 255, 255, 255)
-        small.textSize = 9f * d * sc
-        small.color = Color.argb((0.65f * oa * (1f - fm) * 255).toInt(), 255, 255, 255)
-        val tw = max(big.measureText(timeText), small.measureText(dateText))
-        val tx = ax + sx * (tw / 2f + 11f * d * sc)
-        c.drawText(timeText, tx, ay + 1f * d, big)
-        c.drawText(dateText, tx, ay + 14f * d * sc, small)
+        if (st.pieClock) {
+            big.textSize = 14f * d * sc
+            big.color = Color.argb((oa * (1f - fm) * 255).toInt(), 255, 255, 255)
+            val tw = big.measureText(timeText)
+            val tx = ax + sx * (tw / 2f + 11f * d * sc)
+            c.drawText(timeText, tx, ay + 5f * d * sc, big)
+        }
 
         layout()
-        val gap = 2.0f
+        val gap = st.pieGap / 10f
         // dunkle Kacheln: die anderen rücken zusammen, wenn eine wächst
         for (i in 0 until n) {
             val s = os[i].x.coerceAtLeast(0f)
@@ -543,9 +555,9 @@ internal class PieView(
             if (am <= 0.01f) continue
             c.save()
             c.scale(s, s, ax, ay)
-            sector(r1, rr, ta0[i] + gap, ta1[i] - gap, 14f * d * sc)
+            sector(r1, rr, ta0[i] + gap, ta1[i] - gap, cr)
             tile.style = Paint.Style.FILL
-            tile.color = Color.argb((0.97f * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
+            tile.color = Color.argb((tAlpha * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
             c.drawPath(path, tile)
             c.restore()
         }
@@ -555,7 +567,7 @@ internal class PieView(
             val s = os[i].x.coerceIn(0f, 1f)
             val am = if (i == fIdx) 1f else 1f - fm
             if (h <= 0.01f || s <= 0.3f || am <= 0.01f) continue
-            sector(r1, rr + 7f * d * sc * h, ta0[i] + gap, ta1[i] - gap, 14f * d * sc)
+            sector(r1, rr + 7f * d * sc * h, ta0[i] + gap, ta1[i] - gap, cr)
             blob.style = Paint.Style.FILL
             blob.color = Color.argb((h * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
             c.drawPath(path, blob)
@@ -572,7 +584,7 @@ internal class PieView(
             val cx = ax + sx * rm * cos(rad).toFloat()
             val cy = ay + rm * sin(rad).toFloat()
             items[i].icon?.let { bmp ->
-                val z = 25f * d * sc * (0.9f + 0.1f * s) * (1f + 0.16f * cover)
+                val z = st.pieIconSize.coerceIn(12, 40) * d * sc * (0.9f + 0.1f * s) * (1f + 0.16f * cover)
                 icon.colorFilter = if (items[i].tint) PorterDuffColorFilter(Pie.blend(onDark, onLight, cover), PorterDuff.Mode.SRC_IN) else null
                 icon.alpha = (s * oa * am * 255).toInt()
                 c.drawBitmap(bmp, null, RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), icon)
@@ -602,9 +614,9 @@ internal class PieView(
                 c.save()
                 c.scale(so.coerceAtMost(1.05f), so.coerceAtMost(1.05f), ax, ay)
                 val aa = (fm * oa * so.coerceIn(0f, 1f))
-                sector(r2 - 27f * d * sc - 2f * d * sc * h, r2 + 27f * d * sc + 7f * d * sc * h, ang - half, ang + half, 15f * d * sc)
+                sector(r2 - 27f * d * sc - 2f * d * sc * h, r2 + 27f * d * sc + 7f * d * sc * h, ang - half, ang + half, cr + 1f * d * sc)
                 tile.style = Paint.Style.FILL
-                tile.color = Color.argb((0.97f * aa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
+                tile.color = Color.argb((tAlpha * aa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
                 c.drawPath(path, tile)
                 if (h > 0.01f) {
                     blob.style = Paint.Style.FILL
@@ -628,7 +640,7 @@ internal class PieView(
 
         // Beschriftung über dem Ring
         val la = lab.x.coerceIn(0f, 1f)
-        if (la > 0.01f && labelText.isNotEmpty()) {
+        if (la > 0.01f && labelText.isNotEmpty() && st.pieLabel) {
             big.textSize = 14f * d
             val tw = big.measureText(labelText)
             val ph = 40f * d

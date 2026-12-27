@@ -1184,6 +1184,21 @@ object QuickActions {
                     line,
                 )
             }
+            "grid" -> for (gx in 0..2) for (gy in 0..2) c.drawCircle(24f + gx * 24f, 24f + gy * 24f, 6.5f, fill)
+            "folder" -> c.drawPath(
+                Path().apply { moveTo(14f, 28f); lineTo(38f, 28f); lineTo(46f, 38f); lineTo(82f, 38f); lineTo(82f, 72f); lineTo(14f, 72f); close() },
+                line,
+            )
+            "star" -> {
+                val pts = FloatArray(20)
+                for (k in 0 until 10) {
+                    val ang = Math.toRadians((-90 + k * 36).toDouble())
+                    val rad = if (k % 2 == 0) 34f else 14f
+                    pts[k * 2] = 48f + rad * Math.cos(ang).toFloat()
+                    pts[k * 2 + 1] = 50f + rad * Math.sin(ang).toFloat()
+                }
+                c.drawPath(poly(*pts), fill)
+            }
             "reply" -> {
                 c.drawPath(poly(10f, 44f, 40f, 18f, 40f, 70f), fill)
                 c.drawPath(
