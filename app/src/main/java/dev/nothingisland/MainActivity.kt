@@ -2476,17 +2476,17 @@ private fun PiePreview(s: IslandSettings) {
                     tilePaint.color = pal[1]
                     c.drawPath(path, tilePaint)
                     if (h > 0.02f) {
-                        val half = step / 2f - 2f + step / 2f * 0.36f * h
-                        Pie.sectorPath(path, ax, ay, sx, r1 + 4f * d * h, rr + 12f * d * h, mid - half, mid + half, 13f * d)
+                        val half = step / 2f - 2f + step / 2f * 0.17f * h
+                        Pie.sectorPath(path, ax, ay, sx, r1 - 2f * d * h, rr + 5f * d * h, mid - half, mid + half, 12f * d)
                         tilePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(pal[0], (h * 255).toInt())
                         c.drawPath(path, tilePaint)
                     }
                     val rad = Math.toRadians(mid.toDouble())
-                    val rm = (rr + r1) / 2f + 8f * d * h
+                    val rm = (rr + r1) / 2f + 2f * d * h
                     val cx = ax + sx * rm * kotlin.math.cos(rad).toFloat()
                     val cy = ay + rm * kotlin.math.sin(rad).toFloat()
                     items.getOrNull(i)?.icon?.let { bmp ->
-                        val z = 20f * d * (1f + 0.18f * h)
+                        val z = 20f * d * (1f + 0.12f * h)
                         val ip = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
                         if (items[i].tint) ip.colorFilter = android.graphics.PorterDuffColorFilter(Pie.blend(pal[4], pal[3], h), android.graphics.PorterDuff.Mode.SRC_IN)
                         c.drawBitmap(bmp, null, android.graphics.RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), ip)

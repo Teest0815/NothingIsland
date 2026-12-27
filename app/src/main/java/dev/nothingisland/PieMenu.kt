@@ -207,11 +207,11 @@ internal class PieView(
 
     private val d = ctx.resources.displayMetrics.density
     private val sc = scalePct / 100f
-    private val r0 = 56f * d * sc
-    private val r1 = 60f * d * sc
-    private val rr = 142f * d * sc
-    private val sw = 30f * d * sc
-    private val sr0 = rr + 12f * d * sc
+    private val r0 = 50f * d * sc
+    private val r1 = 56f * d * sc
+    private val rr = 124f * d * sc
+    private val sw = 24f * d * sc
+    private val sr0 = rr + 15f * d * sc
     private val sx = if (fromRight) -1f else 1f
     private val n = items.size.coerceAtLeast(1)
     private val step = 180f / n
@@ -399,7 +399,7 @@ internal class PieView(
         fill.style = Paint.Style.FILL
         fill.color = Pie.blend(tileC, Color.BLACK, 0.25f).let { Color.argb((0.95f * oa * 255).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
         c.drawCircle(ax, ay, r0, fill)
-        big.textSize = 14f * d * sc
+        big.textSize = 13f * d * sc
         big.color = Color.argb((oa * 255).toInt(), 255, 255, 255)
         small.textSize = 9f * d * sc
         small.color = Color.argb((0.65f * oa * 255).toInt(), 255, 255, 255)
@@ -418,7 +418,7 @@ internal class PieView(
             val a2 = mid + step / 2f - gap
             c.save()
             c.scale(s, s, ax, ay)
-            sector(r1, rr, a1, a2, 15f * d * sc)
+            sector(r1, rr, a1, a2, 14f * d * sc)
             tile.style = Paint.Style.FILL
             tile.color = Color.argb((0.97f * s.coerceIn(0f, 1f) * oa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
             c.drawPath(path, tile)
@@ -430,10 +430,10 @@ internal class PieView(
             val s = os[i].x.coerceIn(0f, 1f)
             if (h <= 0.01f || s <= 0.3f) continue
             val mid = -90f + (i + 0.5f) * step
-            val half = step / 2f - gap + (step / 2f * 0.36f) * h
-            val ro = rr + 20f * d * sc * h
-            val ri = r1 + 6f * d * sc * h
-            sector(ri, ro, mid - half, mid + half, 19f * d * sc)
+            val half = step / 2f - gap + (step / 2f * 0.17f) * h
+            val ro = rr + 7f * d * sc * h
+            val ri = r1 - 3f * d * sc * h
+            sector(ri, ro, mid - half, mid + half, 17f * d * sc)
             blob.style = Paint.Style.FILL
             blob.color = Color.argb((h * oa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
             c.drawPath(path, blob)
@@ -445,11 +445,11 @@ internal class PieView(
             val mid = -90f + (i + 0.5f) * step
             val cover = hov[i].x.coerceIn(0f, 1f)
             val rad = Math.toRadians(mid.toDouble())
-            val rm = (rr + r1) / 2f + 13f * d * sc * cover
+            val rm = (rr + r1) / 2f + 3f * d * sc * cover
             val cx = ax + sx * rm * cos(rad).toFloat()
             val cy = ay + rm * sin(rad).toFloat()
             items[i].icon?.let { bmp ->
-                val z = 27f * d * sc * (0.9f + 0.1f * s) * (1f + 0.2f * cover)
+                val z = 25f * d * sc * (0.9f + 0.1f * s) * (1f + 0.14f * cover)
                 icon.colorFilter = if (items[i].tint) PorterDuffColorFilter(Pie.blend(onDark, onLight, cover), PorterDuff.Mode.SRC_IN) else null
                 icon.alpha = (s * oa * 255).toInt()
                 c.drawBitmap(bmp, null, RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), icon)
