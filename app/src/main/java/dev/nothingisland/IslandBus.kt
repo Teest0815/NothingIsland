@@ -178,6 +178,8 @@ data class IslandSettings(
     val pieLeft: String = "m_prev,m_play,m_next,slider:media,qr,shot",
     val pieHandle: Boolean = true,
     val pieHaptic: Boolean = true,
+    /** Akzentfarbe des Kreismenüs: 0 = Systemfarbe (Material You), sonst ARGB. */
+    val pieColor: Int = 0,
     val pieHideLand: Boolean = true,
     val pieHideLock: Boolean = true,
     /** Regler außen am Ring: 0 aus, 1 Medienlautstärke, 2 Klingelton, 3 Helligkeit. */
@@ -773,6 +775,7 @@ object IslandBus {
             pieLeft = p.getString("pieLeft", d.pieLeft) ?: d.pieLeft,
             pieHandle = p.getBoolean("pieHandle", d.pieHandle),
             pieHaptic = p.getBoolean("pieHaptic", d.pieHaptic),
+            pieColor = p.getInt("pieColor", d.pieColor),
             pieHideLand = p.getBoolean("pieHideLand", d.pieHideLand),
             pieHideLock = p.getBoolean("pieHideLock", d.pieHideLock),
             pieTop = p.getInt("pieTop", d.pieTop),
@@ -895,6 +898,7 @@ object IslandBus {
             .putString("pieLeft", s.pieLeft)
             .putBoolean("pieHandle", s.pieHandle)
             .putBoolean("pieHaptic", s.pieHaptic)
+            .putInt("pieColor", s.pieColor)
             .putBoolean("pieHideLand", s.pieHideLand)
             .putBoolean("pieHideLock", s.pieHideLock)
             .putInt("pieTop", s.pieTop)

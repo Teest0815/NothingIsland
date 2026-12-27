@@ -465,6 +465,51 @@ class MainActivity : ComponentActivity() {
         }
         Spacer(Modifier.height(10.dp))
         Reveal(4) {
+            FoldCard("FARBE", true) {
+                SettingLabel("Akzentfarbe")
+                val swatches = listOf(
+                    android.graphics.Color.HSVToColor(floatArrayOf(138f, 0.42f, 0.86f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(212f, 0.42f, 0.86f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(268f, 0.42f, 0.86f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(332f, 0.42f, 0.86f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(22f, 0.5f, 0.9f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(48f, 0.5f, 0.9f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(0f, 0f, 0.9f)),
+                )
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val sysSel = s.pieColor == 0
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape)
+                            .background(Brush.sweepGradient(listOf(Color(0xFFA8D5A9), Color(0xFF8FB8E8), Color(0xFFC3A6E8), Color(0xFFE8A6C8), Color(0xFFE8B98F), Color(0xFFA8D5A9))))
+                            .border(if (sysSel) 2.dp else 1.dp, if (sysSel) Color.White else CardBorder, CircleShape)
+                            .clickable { edit { it.copy(pieColor = 0) } },
+                    )
+                    swatches.forEach { col ->
+                        val sel = s.pieColor == col
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape).background(Color(col))
+                                .border(if (sel) 2.dp else 1.dp, if (sel) Color.White else CardBorder, CircleShape)
+                                .clickable { edit { it.copy(pieColor = col) } },
+                        )
+                    }
+                }
+                Text(
+                    if (s.pieColor == 0) "Folgt den Farben deines Hintergrundbilds (Material You)." else "Eigene Farbe. Mit dem Regler stellst du den Farbton fein ein.",
+                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp),
+                )
+                if (s.pieColor != 0) {
+                    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(s.pieColor, it) }
+                    SettingSlider("Farbton", "${hsv[0].roundToInt()}°", hsv[0], 0f..359f) { v ->
+                        val sat = if (hsv[1] < 0.05f) 0.42f else hsv[1]
+                        val vv = if (hsv[2] < 0.5f) 0.86f else hsv[2]
+                        edit { it.copy(pieColor = android.graphics.Color.HSVToColor(floatArrayOf(v.coerceIn(0f, 359f), sat, vv))) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Reveal(4) {
             FoldCard("REGLER AUSSEN", true) {
                 SettingLabel("Oberer Bogen")
                 SegmentedControl(Pie.sliderNames, s.pieTop) { i -> edit { it.copy(pieTop = i) } }
@@ -2388,7 +2433,7 @@ private fun PiePreview(s: IslandSettings) {
     LaunchedEffect(n) { while (true) { delay(1300); hi = (hi + 1) % n } }
     val idx by animateFloatAsState(hi.toFloat(), spring(dampingRatio = 0.72f, stiffness = 170f), label = "previewIdx")
     val pctx = androidx.compose.ui.platform.LocalContext.current
-    val pal = remember(pctx) { Pie.palette(pctx) }
+    val pal = remember(pctx, s.pieColor) { Pie.palette(pctx) }
     val shape = RoundedCornerShape(24.dp)
     Box(Modifier.fillMaxWidth().height(210.dp).clip(shape).border(1.dp, CardBorder, shape).background(Color(0xFF0C0C0C))) {
         Canvas(Modifier.fillMaxSize()) {
@@ -2397,54 +2442,59 @@ private fun PiePreview(s: IslandSettings) {
             val ax = if (fromRight) size.width else 0f
             val ay = size.height / 2f
             val rr = 92f * d
-            val r1 = 40f * d
+            val r1 = 42f * d
             val sw = 20f * d
             val sr0 = rr + 8f * d
             val step = 180f / n
             val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            val tilePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { pathEffect = android.graphics.CornerPathEffect(11f * d) }
+            val tilePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            val path = android.graphics.Path()
             drawIntoCanvas { cv ->
                 val c = cv.nativeCanvas
-                // Regler
+                // abdunkelnder Verlauf hinter dem Menü
+                val grad = android.graphics.RadialGradient(
+                    ax, ay, (sr0 + sw) * 1.8f,
+                    intArrayOf(android.graphics.Color.argb(170, 0, 0, 0), android.graphics.Color.argb(100, 0, 0, 0), 0),
+                    floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                )
+                val gp = android.graphics.Paint().apply { shader = grad }
+                c.drawRect(0f, 0f, size.width, size.height, gp)
+                // Regler: Spur dunkel, Füllung hell, Symbol am Anfang
                 fun arc(pa: Float, pb: Float, color: Int) {
                     val mid = sr0 + sw / 2f
                     val rect = android.graphics.RectF(ax - mid, ay - mid, ax + mid, ay + mid)
                     fp.style = android.graphics.Paint.Style.STROKE; fp.strokeCap = android.graphics.Paint.Cap.ROUND; fp.strokeWidth = sw; fp.color = color
                     c.drawArc(rect, if (fromRight) 180f - pb else pa, pb - pa, false, fp)
                 }
-                if (s.pieTop in 1..3) { arc(-84f, -8f, pal[2]); arc(-84f, -50f, pal[0]) }
-                if (s.pieBottom in 1..3) { arc(8f, 84f, pal[2]); arc(50f, 84f, pal[0]) }
+                if (s.pieTop in 1..3) { arc(-80f, -14f, pal[2]); arc(-50f, -14f, pal[0]) }
+                if (s.pieBottom in 1..3) { arc(14f, 80f, pal[2]); arc(50f, 80f, pal[0]) }
                 for (i in 0 until n) {
                     val mid = -90f + (i + 0.5f) * step
-                    val a1 = mid - step / 2f + 1.6f
-                    val a2 = mid + step / 2f - 1.6f
-                    val start = if (fromRight) 180f - a2 else a1
                     val h = (1f - abs(i - idx)).coerceIn(0f, 1f)
-                    val path = android.graphics.Path()
-                    val ro = android.graphics.RectF(ax - rr, ay - rr, ax + rr, ay + rr)
-                    val ri = android.graphics.RectF(ax - r1, ay - r1, ax + r1, ay + r1)
-                    path.arcTo(ro, start, a2 - a1); path.arcTo(ri, start + (a2 - a1), -(a2 - a1)); path.close()
-                    c.save()
-                    val g = 1f + 0.06f * h
-                    c.scale(g, g, ax, ay)
-                    val base = pal[1]
-                    val hl = pal[0]
-                    tilePaint.color = androidx.core.graphics.ColorUtils.blendARGB(base, hl, h)
+                    Pie.sectorPath(path, ax, ay, sx, r1, rr, mid - step / 2f + 2f, mid + step / 2f - 2f, 11f * d)
+                    tilePaint.style = android.graphics.Paint.Style.FILL
+                    tilePaint.color = pal[1]
                     c.drawPath(path, tilePaint)
+                    if (h > 0.02f) {
+                        val half = step / 2f - 2f + step / 2f * 0.36f * h
+                        Pie.sectorPath(path, ax, ay, sx, r1 + 4f * d * h, rr + 12f * d * h, mid - half, mid + half, 13f * d)
+                        tilePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(pal[0], (h * 255).toInt())
+                        c.drawPath(path, tilePaint)
+                    }
                     val rad = Math.toRadians(mid.toDouble())
-                    val rm = (rr + r1) / 2f
+                    val rm = (rr + r1) / 2f + 8f * d * h
                     val cx = ax + sx * rm * kotlin.math.cos(rad).toFloat()
                     val cy = ay + rm * kotlin.math.sin(rad).toFloat()
                     items.getOrNull(i)?.icon?.let { bmp ->
-                        val z = 20f * d
+                        val z = 20f * d * (1f + 0.18f * h)
                         val ip = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
                         if (items[i].tint) ip.colorFilter = android.graphics.PorterDuffColorFilter(Pie.blend(pal[4], pal[3], h), android.graphics.PorterDuff.Mode.SRC_IN)
                         c.drawBitmap(bmp, null, android.graphics.RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), ip)
                     }
-                    c.restore()
                 }
-                fp.style = android.graphics.Paint.Style.FILL; fp.color = android.graphics.Color.rgb(20, 20, 20)
-                c.drawCircle(ax, ay, 34f * d, fp.also { it.color = Pie.blend(pal[1], android.graphics.Color.BLACK, 0.25f) })
+                fp.style = android.graphics.Paint.Style.FILL
+                fp.color = Pie.blend(pal[1], android.graphics.Color.BLACK, 0.25f)
+                c.drawCircle(ax, ay, 36f * d, fp)
             }
         }
         Text(
