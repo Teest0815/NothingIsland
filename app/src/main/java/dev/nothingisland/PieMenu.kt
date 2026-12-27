@@ -95,6 +95,20 @@ internal object Pie {
     private var palKey = Int.MIN_VALUE
     private var palVal: IntArray = IntArray(0)
 
+    val NOTHING_RED = Color.rgb(215, 25, 33)
+
+    /** Punkte entlang eines Bogens (logische Winkel, sx spiegelt). Gleicher Anfang ergibt gleiche Punkte. */
+    fun dotArc(c: Canvas, ax: Float, ay: Float, sx: Float, rad: Float, a0: Float, a1: Float, dotR: Float, spacing: Float, p: Paint) {
+        val stepDeg = Math.toDegrees((spacing / rad).toDouble()).toFloat()
+        val dirS = if (a1 >= a0) 1f else -1f
+        var th = a0
+        while (dirS * (a1 - th) >= -0.01f) {
+            val r = Math.toRadians(th.toDouble())
+            c.drawCircle(ax + sx * rad * cos(r).toFloat(), ay + rad * sin(r).toFloat(), dotR, p)
+            th += dirS * stepDeg
+        }
+    }
+
     fun readable(bg: Int): Int {
         val lum = (0.299f * Color.red(bg) + 0.587f * Color.green(bg) + 0.114f * Color.blue(bg)) / 255f
         return if (lum > 0.55f) Color.rgb(18, 30, 22) else Color.rgb(244, 248, 244)
@@ -104,10 +118,12 @@ internal object Pie {
     fun palette(ctx: Context): IntArray {
         val s = runCatching { IslandBus.settings.value }.getOrNull()
         val custom = s?.pieColor ?: 0
-        val key = java.util.Objects.hash(custom, s?.pieTileColor ?: 0, s?.pieHiColor ?: 0, s?.pieIconColor ?: 0, s?.pieSliderColor ?: 0, android.os.Build.VERSION.SDK_INT)
+        val key = java.util.Objects.hash(custom, s?.pieStyle ?: 0, s?.pieTileColor ?: 0, s?.pieHiColor ?: 0, s?.pieIconColor ?: 0, s?.pieSliderColor ?: 0, android.os.Build.VERSION.SDK_INT)
         if (key == palKey && palVal.isNotEmpty()) return palVal
         val res = IntArray(6)
-        if (custom != 0) {
+        if (s?.pieStyle == 1) {
+            res[0] = Color.rgb(242, 242, 242); res[1] = Color.rgb(15, 15, 15); res[2] = Color.rgb(38, 38, 38); res[3] = Color.BLACK; res[4] = Color.WHITE
+        } else if (custom != 0) {
             val hsv = FloatArray(3)
             Color.colorToHSV(custom, hsv)
             val h = hsv[0]; val sat = hsv[1]
@@ -237,6 +253,8 @@ internal class PieView(
     private val sw = st.pieSliderW.coerceIn(12, 44) * d * sc
     private val cr = st.pieCorner.coerceIn(0, 32) * d * sc
     private val grow = st.pieGrow / 100f
+    private val nothing = st.pieStyle == 1
+    private val bnd = RectF()
     private val tAlpha = st.pieTileAlpha.coerceIn(20, 100) / 100f
     private val sr0 = rr + 16f * d * sc
     private val sr0min = rr + 6f * d * sc
@@ -369,6 +387,27 @@ internal class PieView(
     }
 
     private fun phiOf(dx: Float, dy: Float) = Math.toDegrees(atan2(dy.toDouble(), (sx * dx).toDouble())).toFloat()
+
+    /** Punktraster auf der hellen Kachel (Nothing-Stil); nutzt den zuletzt gebauten Pfad. */
+    private fun dotTexture(c: Canvas, a: Float) {
+        if (a <= 0.02f) return
+        path.computeBounds(bnd, true)
+        c.save()
+        c.clipPath(path)
+        val sp = 6f * d * sc
+        val rd = 0.95f * d * sc
+        fill.style = Paint.Style.FILL
+        fill.color = Color.argb((0.3f * a * 255).toInt(), 0, 0, 0)
+        var y = bnd.top + sp / 2f
+        var row = 0
+        while (y < bnd.bottom) {
+            var x = bnd.left + (if (row % 2 == 0) sp / 2f else sp)
+            while (x < bnd.right) { c.drawCircle(x, y, rd, fill); x += sp }
+            y += sp * 0.9f
+            row++
+        }
+        c.restore()
+    }
 
     private fun layout() {
         var tot = 0f
@@ -552,12 +591,23 @@ internal class PieView(
         fill.style = Paint.Style.FILL
         fill.color = Pie.blend(tileC, Color.BLACK, 0.25f).let { Color.argb((0.95f * oa * (1f - 0.7f * fm) * 255).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
         c.drawCircle(ax, ay, r0, fill)
+        if (nothing) {
+            stroke.strokeCap = Paint.Cap.BUTT
+            stroke.strokeWidth = 1f * d
+            stroke.color = Color.argb((0.3f * oa * (1f - fm) * 255).toInt(), 255, 255, 255)
+            c.drawCircle(ax, ay, r0, stroke)
+        }
         if (st.pieClock) {
             big.textSize = 14f * d * sc
             big.color = Color.argb((oa * (1f - fm) * 255).toInt(), 255, 255, 255)
             val tw = big.measureText(timeText)
             val tx = ax + sx * (tw / 2f + 11f * d * sc)
             c.drawText(timeText, tx, ay + 5f * d * sc, big)
+            if (nothing) {
+                fill.style = Paint.Style.FILL
+                fill.color = Color.argb((oa * (1f - fm) * 255).toInt(), Color.red(Pie.NOTHING_RED), Color.green(Pie.NOTHING_RED), Color.blue(Pie.NOTHING_RED))
+                c.drawCircle(tx, ay - 9f * d * sc, 2.6f * d * sc, fill)
+            }
         }
 
         layout()
@@ -587,6 +637,7 @@ internal class PieView(
                     blob.style = Paint.Style.FILL
                     blob.color = Color.argb((h * aa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
                     c.drawPath(path, blob)
+                    if (nothing) dotTexture(c, h * aa)
                 }
                 val rad = Math.toRadians(ang.toDouble())
                 val rm = rc + 3f * d * sc * h
@@ -612,9 +663,10 @@ internal class PieView(
             tile.style = Paint.Style.FILL
             tile.color = Color.argb((tAlpha * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
             c.drawPath(path, tile)
-            if (st.pieOutline > 0) {
+            val ol = if (nothing) maxOf(1, st.pieOutline) else st.pieOutline
+            if (ol > 0) {
                 tile.style = Paint.Style.STROKE
-                tile.strokeWidth = st.pieOutline * d
+                tile.strokeWidth = ol * d
                 tile.color = Color.argb((0.5f * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
                 c.drawPath(path, tile)
                 tile.style = Paint.Style.FILL
@@ -631,6 +683,7 @@ internal class PieView(
             blob.style = Paint.Style.FILL
             blob.color = Color.argb((h * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
             c.drawPath(path, blob)
+            if (nothing) dotTexture(c, h * oa * am)
         }
         // Symbole
         for (i in 0 until n) {
@@ -665,7 +718,8 @@ internal class PieView(
         val la = lab.x.coerceIn(0f, 1f)
         if (la > 0.01f && labelText.isNotEmpty() && st.pieLabel) {
             big.textSize = 14f * d
-            val tw = big.measureText(labelText)
+            val lt = if (nothing) labelText.uppercase() else labelText
+            val tw = big.measureText(lt)
             val ph = 40f * d
             val pw = tw + 40f * d
             val cx = (ax + sx * rr * 0.55f).coerceIn(pw / 2 + 12f * d, width - pw / 2 - 12f * d)
@@ -677,7 +731,12 @@ internal class PieView(
             fill.color = Color.argb((la * 255).toInt(), 244, 244, 240)
             c.drawRoundRect(RectF(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2), ph / 2, ph / 2, fill)
             big.color = Color.argb((la * 255).toInt(), 12, 12, 12)
-            c.drawText(labelText, cx, cy + 5f * d, big)
+            c.drawText(lt, cx, cy + 5f * d, big)
+            if (nothing) {
+                fill.style = Paint.Style.FILL
+                fill.color = Color.argb((la * 255).toInt(), Color.red(Pie.NOTHING_RED), Color.green(Pie.NOTHING_RED), Color.blue(Pie.NOTHING_RED))
+                c.drawCircle(cx - pw / 2 + 15f * d, cy, 3.2f * d, fill)
+            }
             c.restore()
         }
         // Finger als weicher grauer Punkt
@@ -688,7 +747,49 @@ internal class PieView(
     }
 
     /** Ein Regler als Bogen außen: Spur dunkel, Füllung hell vom Randende bis zum Griff, Symbol sitzt am Griff. */
+    private fun dotSlider(c: Canvas, top: Boolean, v: Float, ic: Bitmap?, a: Float) {
+        val s0 = sr0min + (sr0 - sr0min) * sg.x.coerceIn(0f, 1f)
+        val mid = s0 + sw / 2f
+        val startA = if (top) -slStart else slStart
+        val farA = if (top) -6f else 6f
+        val dir = if (farA > startA) 1f else -1f
+        val span = abs(farA - startA)
+        val kp = startA + dir * (minOffDeg + (span - minOffDeg) * v)
+        val endFill = kp - dir * Math.toDegrees((7f * d * sc / mid).toDouble()).toFloat()
+        val dotR = 1.9f * d * sc
+        val spacing = 7.5f * d * sc
+        fill.style = Paint.Style.FILL
+        for (r in 0 until 3) {
+            val rad = s0 + sw * (0.17f + 0.33f * r)
+            fill.color = Color.argb((0.24f * a * 255).toInt(), 255, 255, 255)
+            Pie.dotArc(c, ax, ay, sx, rad, startA, farA, dotR, spacing, fill)
+            if (v > 0.004f) {
+                fill.color = Color.argb((a * 255).toInt(), 255, 255, 255)
+                Pie.dotArc(c, ax, ay, sx, rad, startA, endFill, dotR, spacing, fill)
+            }
+        }
+        val red = Pie.NOTHING_RED
+        val kr = Math.toRadians(kp.toDouble())
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = 3f * d
+        stroke.color = Color.argb((a * 255).toInt(), Color.red(red), Color.green(red), Color.blue(red))
+        c.drawLine(
+            ax + sx * (s0 - 4f * d) * cos(kr).toFloat(), ay + (s0 - 4f * d) * sin(kr).toFloat(),
+            ax + sx * (s0 + sw + 4f * d) * cos(kr).toFloat(), ay + (s0 + sw + 4f * d) * sin(kr).toFloat(), stroke,
+        )
+        val ia = Math.toRadians((startA + dir * Math.toDegrees(((sw * 0.78f) / mid).toDouble()).toFloat()).toDouble())
+        ic?.let { bmp ->
+            val z = 17f * d * sc
+            val kx = ax + sx * mid * cos(ia).toFloat()
+            val ky = ay + mid * sin(ia).toFloat()
+            icon.colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
+            icon.alpha = (a * 255).toInt()
+            c.drawBitmap(bmp, null, RectF(kx - z / 2, ky - z / 2, kx + z / 2, ky + z / 2), icon)
+        }
+    }
+
     private fun slider(c: Canvas, top: Boolean, v: Float, ic: Bitmap?, a: Float) {
+        if (nothing) { dotSlider(c, top, v, ic, a); return }
         val s0 = sr0min + (sr0 - sr0min) * sg.x.coerceIn(0f, 1f)
         val mid = s0 + sw / 2f
         rectA.set(ax - mid, ay - mid, ax + mid, ay + mid)

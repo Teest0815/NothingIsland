@@ -166,6 +166,13 @@ private fun searchSettings(q: String): List<SettingEntry> {
     return scored.sortedByDescending { it.second }.map { it.first }.take(40)
 }
 
+private val PIE_PRESET_STANDARD: (IslandSettings) -> IslandSettings = { x ->
+    x.copy(pieStyle = 0, pieCorner = 14, pieGap = 20, pieRing = 82, pieSliderW = 28, pieGrow = 60, pieTileAlpha = 97, pieScrim = 100, pieOutline = 0, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0)
+}
+private val PIE_PRESET_NOTHING: (IslandSettings) -> IslandSettings = { x ->
+    x.copy(pieStyle = 1, pieCorner = 10, pieGap = 24, pieRing = 78, pieSliderW = 26, pieGrow = 50, pieTileAlpha = 100, pieScrim = 120, pieOutline = 1, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0)
+}
+
 private val TABS = listOf("START", "LAYOUT", "FUNKTION", "DESIGN", "APPS")
 
 private val STATUS_TYPES = listOf(
@@ -529,11 +536,12 @@ class MainActivity : ComponentActivity() {
                 SettingLabel("Stil-Vorlagen")
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val presets: List<Pair<String, (IslandSettings) -> IslandSettings>> = listOf(
-                        "STANDARD" to { x -> x.copy(pieCorner = 14, pieGap = 20, pieRing = 82, pieSliderW = 28, pieGrow = 60, pieTileAlpha = 97, pieScrim = 100, pieOutline = 0, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0) },
-                        "ECKIG" to { x -> x.copy(pieCorner = 3, pieGap = 12, pieSliderW = 22, pieGrow = 50) },
-                        "KAPSEL" to { x -> x.copy(pieCorner = 30, pieGap = 40, pieRing = 70, pieSliderW = 22, pieGrow = 80) },
-                        "GLAS" to { x -> x.copy(pieTileAlpha = 55, pieScrim = 40, pieOutline = 1) },
-                        "KONTRAST" to { x -> x.copy(pieScrim = 130, pieOutline = 1, pieTileColor = android.graphics.Color.rgb(10, 10, 10), pieHiColor = android.graphics.Color.WHITE, pieIconColor = android.graphics.Color.WHITE, pieSliderColor = android.graphics.Color.WHITE) },
+                        "STANDARD" to PIE_PRESET_STANDARD,
+                        "NOTHING" to PIE_PRESET_NOTHING,
+                        "ECKIG" to { x -> x.copy(pieStyle = 0, pieCorner = 3, pieGap = 12, pieSliderW = 22, pieGrow = 50) },
+                        "KAPSEL" to { x -> x.copy(pieStyle = 0, pieCorner = 30, pieGap = 40, pieRing = 70, pieSliderW = 22, pieGrow = 80) },
+                        "GLAS" to { x -> x.copy(pieStyle = 0, pieTileAlpha = 55, pieScrim = 40, pieOutline = 1) },
+                        "KONTRAST" to { x -> x.copy(pieStyle = 0, pieScrim = 130, pieOutline = 1, pieTileColor = android.graphics.Color.rgb(10, 10, 10), pieHiColor = android.graphics.Color.WHITE, pieIconColor = android.graphics.Color.WHITE, pieSliderColor = android.graphics.Color.WHITE) },
                     )
                     presets.forEach { (nm, fn) ->
                         Box(
@@ -556,14 +564,7 @@ class MainActivity : ComponentActivity() {
                 ToggleRow("Beschriftung oben", s.pieLabel) { c -> edit { it.copy(pieLabel = c) } }
                 Spacer(Modifier.height(6.dp))
                 PillButton("STANDARD WIEDERHERSTELLEN", filled = false, modifier = Modifier.fillMaxWidth()) {
-                    val dflt = IslandSettings()
-                    edit {
-                        it.copy(
-                            pieCorner = dflt.pieCorner, pieGap = dflt.pieGap, pieRing = dflt.pieRing, pieSliderW = dflt.pieSliderW,
-                            pieIconSize = dflt.pieIconSize, pieGrow = dflt.pieGrow, pieTileAlpha = dflt.pieTileAlpha, pieScrim = dflt.pieScrim,
-                            pieClock = dflt.pieClock, pieLabel = dflt.pieLabel,
-                        )
-                    }
+                    edit { PIE_PRESET_STANDARD(it) }
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -2610,7 +2611,7 @@ private fun PiePreview(s: IslandSettings) {
     LaunchedEffect(n) { while (true) { delay(1300); hi = (hi + 1) % n } }
     val idx by animateFloatAsState(hi.toFloat(), spring(dampingRatio = 0.72f, stiffness = 170f), label = "previewIdx")
     val pctx = androidx.compose.ui.platform.LocalContext.current
-    val pal = remember(pctx, s.pieColor, s.pieTileColor, s.pieHiColor, s.pieIconColor, s.pieSliderColor) { Pie.palette(pctx) }
+    val pal = remember(pctx, s.pieStyle, s.pieColor, s.pieTileColor, s.pieHiColor, s.pieIconColor, s.pieSliderColor) { Pie.palette(pctx) }
     val shape = RoundedCornerShape(24.dp)
     Box(Modifier.fillMaxWidth().height(210.dp).clip(shape).border(1.dp, CardBorder, shape).background(Color(0xFF0C0C0C))) {
         Canvas(Modifier.fillMaxSize()) {
@@ -2644,8 +2645,23 @@ private fun PiePreview(s: IslandSettings) {
                     fp.style = android.graphics.Paint.Style.STROKE; fp.strokeCap = android.graphics.Paint.Cap.ROUND; fp.strokeWidth = sw; fp.color = color
                     c.drawArc(rect, if (fromRight) 180f - pb else pa, pb - pa, false, fp)
                 }
-                if (s.pieTop in 1..3) { arc(-84f, -6f, pal[2]); arc(-84f, -46f, pal[5]) }
-                if (s.pieBottom in 1..3) { arc(6f, 84f, pal[2]); arc(46f, 84f, pal[5]) }
+                fun dotted(pa: Float, pb: Float, fa: Float, fb: Float) {
+                    val dp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                    for (rw in 0 until 3) {
+                        val rad = sr0 + sw * (0.17f + 0.33f * rw)
+                        dp.color = android.graphics.Color.argb(60, 255, 255, 255)
+                        Pie.dotArc(c, ax, ay, sx, rad, pa, pb, 1.4f * d, 5.2f * d, dp)
+                        dp.color = android.graphics.Color.WHITE
+                        Pie.dotArc(c, ax, ay, sx, rad, fa, fb, 1.4f * d, 5.2f * d, dp)
+                    }
+                }
+                if (s.pieStyle == 1) {
+                    if (s.pieTop in 1..3) dotted(-84f, -6f, -84f, -46f)
+                    if (s.pieBottom in 1..3) dotted(84f, 6f, 84f, 46f)
+                } else {
+                    if (s.pieTop in 1..3) { arc(-84f, -6f, pal[2]); arc(-84f, -46f, pal[5]) }
+                    if (s.pieBottom in 1..3) { arc(6f, 84f, pal[2]); arc(46f, 84f, pal[5]) }
+                }
                 for (i in 0 until n) {
                     val mid = -90f + (i + 0.5f) * step
                     val h = (1f - abs(i - idx)).coerceIn(0f, 1f)
@@ -2653,6 +2669,13 @@ private fun PiePreview(s: IslandSettings) {
                     tilePaint.style = android.graphics.Paint.Style.FILL
                     tilePaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(pal[1], (s.pieTileAlpha * 2.55f).toInt().coerceIn(0, 255))
                     c.drawPath(path, tilePaint)
+                    if (s.pieStyle == 1) {
+                        tilePaint.style = android.graphics.Paint.Style.STROKE
+                        tilePaint.strokeWidth = 1f * d
+                        tilePaint.color = android.graphics.Color.argb(90, 255, 255, 255)
+                        c.drawPath(path, tilePaint)
+                        tilePaint.style = android.graphics.Paint.Style.FILL
+                    }
                     if (h > 0.02f) {
                         val half = step / 2f - pgap + step / 2f * 0.17f * h
                         Pie.sectorPath(path, ax, ay, sx, r1, rr + 5f * d * h, mid - half, mid + half, s.pieCorner * 0.78f * d)

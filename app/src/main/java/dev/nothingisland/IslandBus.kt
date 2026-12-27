@@ -191,6 +191,8 @@ data class IslandSettings(
     val pieClock: Boolean = true,
     val pieLabel: Boolean = true,
     val pieOutline: Int = 0,
+    /** 0 = Standard (Material You), 1 = Nothing-Stil (schwarz-weiß, Punktraster, rote Akzente). */
+    val pieStyle: Int = 0,
     val pieTileColor: Int = 0,
     val pieHiColor: Int = 0,
     val pieIconColor: Int = 0,
@@ -802,6 +804,7 @@ object IslandBus {
             pieClock = p.getBoolean("pieClock", d.pieClock),
             pieLabel = p.getBoolean("pieLabel", d.pieLabel),
             pieOutline = p.getInt("pieOutline", d.pieOutline),
+            pieStyle = p.getInt("pieStyle", d.pieStyle),
             pieTileColor = p.getInt("pieTileColor", d.pieTileColor),
             pieHiColor = p.getInt("pieHiColor", d.pieHiColor),
             pieIconColor = p.getInt("pieIconColor", d.pieIconColor),
@@ -940,6 +943,7 @@ object IslandBus {
             .putBoolean("pieClock", s.pieClock)
             .putBoolean("pieLabel", s.pieLabel)
             .putInt("pieOutline", s.pieOutline)
+            .putInt("pieStyle", s.pieStyle)
             .putInt("pieTileColor", s.pieTileColor)
             .putInt("pieHiColor", s.pieHiColor)
             .putInt("pieIconColor", s.pieIconColor)
