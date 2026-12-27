@@ -561,18 +561,34 @@ class MainActivity : ComponentActivity() {
         var adding by remember { mutableStateOf(false) }
         fun set(l: List<String>) = onChange(l.joinToString(","))
         Text(hint + " Die Kacheln stehen von oben nach unten.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+        var openIdx by remember { mutableStateOf(-1) }
         sel.forEachIndexed { i, key ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            val folder = Pie.isFolder(key)
+            Row(
+                Modifier.fillMaxWidth().then(if (folder) Modifier.clickable { openIdx = if (openIdx == i) -1 else i } else Modifier).padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("${i + 1}", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
-                Text(Pie.name(key), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(
+                    if (folder) "▣  " + Pie.name(key) + "  (" + Pie.folderKeys(key).size + ")  " + (if (openIdx == i) "▾" else "›") else Pie.name(key),
+                    color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f),
+                )
                 MiniButton("▲", i > 0) { set(sel.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) }) }
                 MiniButton("▼", i < sel.size - 1) { set(sel.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) }) }
-                MiniButton("✕", true) { set(sel.filterIndexed { j, _ -> j != i }) }
+                MiniButton("✕", true) { openIdx = -1; set(sel.filterIndexed { j, _ -> j != i }) }
+            }
+            if (folder && openIdx == i) {
+                PieFolderEditor(key) { nk -> set(sel.toMutableList().also { l -> l[i] = nk }) }
             }
         }
         if (sel.size < Pie.MAX_SLOTS) {
             Spacer(Modifier.height(8.dp))
             PillButton(if (adding) "FERTIG" else "KACHEL HINZUFÜGEN", filled = false, modifier = Modifier.fillMaxWidth()) { adding = !adding }
+            Spacer(Modifier.height(6.dp))
+            PillButton("ORDNER HINZUFÜGEN", filled = false, modifier = Modifier.fillMaxWidth()) {
+                set(sel + Pie.folderKey("Ordner", emptyList()))
+                openIdx = sel.size
+            }
             if (adding) {
                 fun add(k: String) { set(sel + k); adding = sel.size + 1 < Pie.MAX_SLOTS && adding }
                 Spacer(Modifier.height(6.dp))
@@ -581,6 +597,54 @@ class MainActivity : ComponentActivity() {
                 SettingLabel("Funktionen")
                 QuickActions.tiles.forEach { tl ->
                     Text("+  " + tl.name, color = AppAccent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { add(tl.key) }.padding(vertical = 8.dp))
+                }
+            }
+        }
+    }
+
+    /** Inhalt eines Ordners: Name und bis zu 8 Kacheln (Funktionen, Apps, Geräte). */
+    @Composable
+    private fun PieFolderEditor(key: String, onChange: (String) -> Unit) {
+        val name = Pie.folderName(key)
+        val keys = Pie.folderKeys(key)
+        var adding by remember { mutableStateOf(false) }
+        fun upd(n: String, l: List<String>) = onChange(Pie.folderKey(n, l))
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 10.dp)) {
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, CardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                if (name.isEmpty()) Text("Name des Ordners", color = Muted, fontSize = 14.sp)
+                BasicTextField(
+                    value = name,
+                    onValueChange = { upd(it, keys) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    cursorBrush = SolidColor(AppAccent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            if (keys.isEmpty()) Text("Der Ordner ist leer. Füge Kacheln hinzu, dann öffnet er sich im Menü, wenn du kurz auf ihm verweilst.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+            keys.forEachIndexed { i, k ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(Pie.name(k), color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    MiniButton("▲", i > 0) { upd(name, keys.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) }) }
+                    MiniButton("▼", i < keys.size - 1) { upd(name, keys.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) }) }
+                    MiniButton("✕", true) { upd(name, keys.filterIndexed { j, _ -> j != i }) }
+                }
+            }
+            if (keys.size < Pie.MAX_SLOTS) {
+                Spacer(Modifier.height(6.dp))
+                PillButton(if (adding) "FERTIG" else "ZUM ORDNER HINZUFÜGEN", filled = false, modifier = Modifier.fillMaxWidth()) { adding = !adding }
+                if (adding) {
+                    fun add(k: String) { upd(name, keys + k) }
+                    Spacer(Modifier.height(6.dp))
+                    AppTilePicker(emptyList()) { add(it) }
+                    HaDevicePicker(emptyList()) { add(it) }
+                    SettingLabel("Funktionen")
+                    QuickActions.tiles.forEach { tl ->
+                        Text("+  " + tl.name, color = AppAccent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { add(tl.key) }.padding(vertical = 8.dp))
+                    }
                 }
             }
         }
@@ -2466,8 +2530,8 @@ private fun PiePreview(s: IslandSettings) {
                     fp.style = android.graphics.Paint.Style.STROKE; fp.strokeCap = android.graphics.Paint.Cap.ROUND; fp.strokeWidth = sw; fp.color = color
                     c.drawArc(rect, if (fromRight) 180f - pb else pa, pb - pa, false, fp)
                 }
-                if (s.pieTop in 1..3) { arc(-80f, -14f, pal[2]); arc(-50f, -14f, pal[0]) }
-                if (s.pieBottom in 1..3) { arc(14f, 80f, pal[2]); arc(50f, 80f, pal[0]) }
+                if (s.pieTop in 1..3) { arc(-80f, -14f, pal[2]); arc(-80f, -44f, pal[0]) }
+                if (s.pieBottom in 1..3) { arc(14f, 80f, pal[2]); arc(44f, 80f, pal[0]) }
                 for (i in 0 until n) {
                     val mid = -90f + (i + 0.5f) * step
                     val h = (1f - abs(i - idx)).coerceIn(0f, 1f)

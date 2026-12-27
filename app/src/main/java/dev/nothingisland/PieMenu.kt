@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Ein Stück im Kreismenü. */
-internal class PieItem(val key: String, val name: String, val icon: Bitmap?, val tint: Boolean)
+internal class PieItem(val key: String, val name: String, val icon: Bitmap?, val tint: Boolean, val sub: List<PieItem> = emptyList())
 
 internal object Pie {
     const val MAX_SLOTS = 8
@@ -56,9 +56,17 @@ internal object Pie {
     /** Regler außen: 0 aus, 1 Medienlautstärke, 2 Klingelton, 3 Helligkeit. */
     val sliderNames = listOf("AUS", "MEDIEN", "KLINGELTON", "HELLIGKEIT")
 
-    fun name(key: String): String = QuickActions.tile(key)?.name ?: key
+    fun isFolder(key: String) = key.startsWith("fld:")
+    fun folderName(key: String) = key.removePrefix("fld:").substringBefore('~')
+    fun folderKeys(key: String): List<String> = key.removePrefix("fld:").split('~').drop(1).filter { it.isNotBlank() }
+    fun folderKey(name: String, keys: List<String>) = "fld:" + name.filter { it !in ",~:|" } + keys.joinToString("") { "~$it" }
+    fun name(key: String): String = if (isFolder(key)) folderName(key).ifBlank { "Ordner" } else (QuickActions.tile(key)?.name ?: key)
 
     fun items(csv: String): List<PieItem> = csv.split(',').filter { it.isNotBlank() && !it.startsWith("slider:") }.take(MAX_SLOTS).mapNotNull { key ->
+        if (isFolder(key)) {
+            val subs = items(folderKeys(key).filter { !isFolder(it) }.joinToString(","))
+            return@mapNotNull PieItem(key, name(key), QuickActions.icon("app").asAndroidBitmap(), true, subs)
+        }
         val t = QuickActions.tile(key) ?: return@mapNotNull null
         if (key.startsWith("app:")) {
             val bmp = QuickActions.appIcon(key.removePrefix("app:"))?.asAndroidBitmap()
@@ -207,11 +215,11 @@ internal class PieView(
 
     private val d = ctx.resources.displayMetrics.density
     private val sc = scalePct / 100f
-    private val r0 = 50f * d * sc
-    private val r1 = 56f * d * sc
-    private val rr = 124f * d * sc
-    private val sw = 24f * d * sc
-    private val sr0 = rr + 15f * d * sc
+    private val r0 = 56f * d * sc
+    private val r1 = 60f * d * sc
+    private val rr = 142f * d * sc
+    private val sw = 28f * d * sc
+    private val sr0 = rr + 16f * d * sc
     private val sx = if (fromRight) -1f else 1f
     private val n = items.size.coerceAtLeast(1)
     private val step = 180f / n
@@ -225,6 +233,18 @@ internal class PieView(
     private val hiA = Spr()
     private val pal = Pie.palette(ctx)
     private val hov = Array(n) { Spr() }
+    private val ta0 = FloatArray(n)
+    private val ta1 = FloatArray(n)
+    private val fo = Spr()
+    private val subOs = Array(Pie.MAX_SLOTS) { Spr() }
+    private val subHov = Array(Pie.MAX_SLOTS) { Spr() }
+    private var folderIdx = -1
+    private var fIdx = -1
+    private var fMid = 0f
+    private var foT0 = 0L
+    private var subSel = -1
+    private var dwellIdx = -1
+    private var dwellT = 0L
     private val lab = Spr()
     private var t0 = 0L
     private var sel = -1
@@ -296,7 +316,20 @@ internal class PieView(
             if (!closing) {
                 for (i in 0 until n) if (el >= i * 11L) os[i].t = 1f
                 if (el >= 70L) sl.t = 1f
+                if (dwellIdx >= 0 && folderIdx < 0 && sel == dwellIdx && now - dwellT >= 380L) {
+                    val di = dwellIdx
+                    dwellIdx = -1
+                    openFolder(di)
+                }
+                if (folderIdx >= 0) {
+                    val fe = now - foT0
+                    val m = items[folderIdx].sub.size
+                    for (k in 0 until m) if (fe >= 60L + k * 22L) subOs[k].t = 1f
+                }
             }
+            fo.step(dt, 340f, 26f)
+            subOs.forEach { it.step(dt, 420f, 24f) }
+            subHov.forEach { it.step(dt, 760f, 42f) }
             open.step(dt, 380f, 24f)
             os.forEach { it.step(dt, 430f, 22f) }
             sl.step(dt, 300f, 22f)
@@ -306,12 +339,88 @@ internal class PieView(
             lab.step(dt, 520f, 28f)
             invalidate()
             if (closing && open.x < 0.02f && os.all { it.x < 0.03f } && !closedSent) { closedSent = true; running = false; onClosed(); return }
-            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled() && hi.settled() && hiA.settled()
+            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled() && hi.settled() && hiA.settled() && fo.settled() && subOs.all { it.settled() } && subHov.all { it.settled() } && dwellIdx < 0
             if (done) running = false else postOnAnimation(this)
         }
     }
 
     private fun phiOf(dx: Float, dy: Float) = Math.toDegrees(atan2(dy.toDouble(), (sx * dx).toDouble())).toFloat()
+
+    private fun layout() {
+        var tot = 0f
+        for (i in 0 until n) tot += 1f + 0.6f * hov[i].x.coerceIn(0f, 1.15f)
+        var acc = 0f
+        for (i in 0 until n) {
+            val w = 1f + 0.6f * hov[i].x.coerceIn(0f, 1.15f)
+            ta0[i] = -90f + 180f * acc / tot
+            acc += w
+            ta1[i] = -90f + 180f * acc / tot
+        }
+    }
+
+    private fun subStep(m: Int) = minOf(20f, 170f / m.coerceAtLeast(1))
+    private fun subAng(k: Int, m: Int): Float {
+        val st = subStep(m)
+        var first = fMid - st * (m - 1) / 2f
+        val last = first + st * (m - 1)
+        if (first < -82f) first += (-82f - first)
+        else if (last > 82f) first -= (last - 82f)
+        return first + st * k
+    }
+
+    private fun openFolder(i: Int) {
+        if (items[i].sub.isEmpty()) return
+        layout()
+        folderIdx = i; fIdx = i
+        fMid = (ta0[i] + ta1[i]) / 2f
+        foT0 = SystemClock.uptimeMillis()
+        subSel = -1
+        subOs.forEach { it.t = 0f; it.x = 0f; it.v = 0f }
+        subHov.forEach { it.t = 0f }
+        fo.t = 1f
+        sl.t = 0f
+        hov.forEachIndexed { k, s -> s.t = if (k == i) 1f else 0f }
+        labelText = items[i].name + " ›"; lab.t = 1f
+        if (haptic) QuickActions.haptic(ctx, 1)
+        kick()
+    }
+
+    private fun closeFolder() {
+        folderIdx = -1
+        fo.t = 0f
+        sl.t = 1f
+        subOs.forEach { it.t = 0f }
+        subHov.forEach { it.t = 0f }
+        subSel = -1
+        dwellIdx = -1
+        kick()
+    }
+
+    private fun updateFolder(dist: Float, phi: Float) {
+        val fi = folderIdx
+        val sub = items[fi].sub
+        val m = sub.size
+        if (dist < rr - 6f * d * sc) {
+            labelText = items[fi].name + " ›"
+            closeFolder()
+            return
+        }
+        var best = -1
+        var bd = 999f
+        for (k in 0 until m) {
+            val dd = abs(phi - subAng(k, m))
+            if (dd < bd) { bd = dd; best = k }
+        }
+        val ns = if (bd <= subStep(m) * 0.75f && dist > rr + 6f * d * sc) best else -1
+        if (ns != subSel) {
+            subSel = ns
+            subHov.forEachIndexed { k, s -> s.t = if (k == ns) 1f else 0f }
+            if (ns >= 0) {
+                labelText = sub[ns].name; lab.t = 1f
+                if (haptic) QuickActions.haptic(ctx, 1)
+            } else { labelText = items[fi].name + " ›" }
+        }
+    }
 
     /** Position des Fingers (Bildschirmkoordinaten). */
     fun update(x: Float, y: Float) {
@@ -322,6 +431,8 @@ internal class PieView(
         val dy = y - ay
         val dist = hypot(dx, dy)
         val phi = phiOf(dx, dy)
+        if (folderIdx >= 0) { updateFolder(dist, phi); kick(); return }
+        layout()
         var ns = -1
         var nSlider = 0
         if (armed && dist >= r0 * 0.7f) {
@@ -329,7 +440,8 @@ internal class PieView(
                 if (phi < -6f && topOk) nSlider = 1
                 else if (phi > 6f && botOk) nSlider = 2
             } else if (abs(phi) <= 100f) {
-                ns = ((phi.coerceIn(-89.9f, 89.9f) + 90f) / step).toInt().coerceIn(0, n - 1)
+                val pc = phi.coerceIn(-89.9f, 89.9f)
+                ns = (0 until n).firstOrNull { pc >= ta0[it] && pc < ta1[it] } ?: ((pc + 90f) / step).toInt().coerceIn(0, n - 1)
             }
         }
         if (ns != sel || nSlider != slActive) {
@@ -337,17 +449,15 @@ internal class PieView(
             sel = ns
             slActive = nSlider
             hov.forEachIndexed { i, s -> s.t = if (i == sel) 1f else 0f }
-            if (sel >= 0) {
-                if (hiA.x < 0.08f) { hi.x = sel.toFloat(); hi.v = 0f }
-                hi.t = sel.toFloat(); hiA.t = 1f
-            } else hiA.t = 0f
-            if (sel >= 0) { labelText = items[sel].name; lab.t = 1f }
+            dwellIdx = if (ns >= 0 && items[ns].sub.isNotEmpty()) ns else -1
+            dwellT = SystemClock.uptimeMillis()
+            if (sel >= 0) { labelText = items[sel].name + (if (items[sel].sub.isNotEmpty()) " ›" else ""); lab.t = 1f }
             else if (slActive == 0) lab.t = 0f
             if (changed && (sel >= 0 || slActive > 0) && haptic) QuickActions.haptic(ctx, 1)
         }
         if (slActive > 0) {
             val kind = if (slActive == 1) topKind else bottomKind
-            val v = if (slActive == 1) ((-14f - phi.coerceIn(-80f, -14f)) / 66f) else ((80f - phi.coerceIn(14f, 80f)) / 66f)
+            val v = if (slActive == 1) ((phi.coerceIn(-80f, -14f) + 80f) / 66f) else ((80f - phi.coerceIn(14f, 80f)) / 66f)
             val f = v.coerceIn(0f, 1f)
             val cur = if (slActive == 1) valTop else valBot
             if (abs(f - cur) > 0.004f) {
@@ -362,7 +472,17 @@ internal class PieView(
 
     fun finish(commit: Boolean) {
         if (closing) return
-        val pick = if (commit && sel >= 0) items[sel].key else null
+        val pick = when {
+            !commit -> null
+            folderIdx >= 0 -> if (subSel >= 0) items[folderIdx].sub[subSel].key else null
+            sel >= 0 && items[sel].sub.isEmpty() && !Pie.isFolder(items[sel].key) -> items[sel].key
+            else -> null
+        }
+        folderIdx = -1
+        fo.t = 0f
+        subOs.forEach { it.t = 0f }
+        subHov.forEach { it.t = 0f }
+        dwellIdx = -1
         closing = true
         open.t = 0f
         sl.t = 0f
@@ -394,64 +514,63 @@ internal class PieView(
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
         c.save()
         c.scale(k, k, ax, ay)
+        val fm = fo.x.coerceIn(0f, 1f)
 
         // Mittelscheibe mit Uhrzeit
         fill.style = Paint.Style.FILL
-        fill.color = Pie.blend(tileC, Color.BLACK, 0.25f).let { Color.argb((0.95f * oa * 255).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
+        fill.color = Pie.blend(tileC, Color.BLACK, 0.25f).let { Color.argb((0.95f * oa * (1f - 0.7f * fm) * 255).toInt(), Color.red(it), Color.green(it), Color.blue(it)) }
         c.drawCircle(ax, ay, r0, fill)
         big.textSize = 13f * d * sc
-        big.color = Color.argb((oa * 255).toInt(), 255, 255, 255)
+        big.color = Color.argb((oa * (1f - fm) * 255).toInt(), 255, 255, 255)
         small.textSize = 9f * d * sc
-        small.color = Color.argb((0.65f * oa * 255).toInt(), 255, 255, 255)
+        small.color = Color.argb((0.65f * oa * (1f - fm) * 255).toInt(), 255, 255, 255)
         val tw = max(big.measureText(timeText), small.measureText(dateText))
         val tx = ax + sx * (tw / 2f + 11f * d * sc)
         c.drawText(timeText, tx, ay + 1f * d, big)
         c.drawText(dateText, tx, ay + 14f * d * sc, small)
 
+        layout()
         val gap = 2.0f
-        // abgerundete dunkle Kacheln
+        // dunkle Kacheln: die anderen rücken zusammen, wenn eine wächst
         for (i in 0 until n) {
             val s = os[i].x.coerceAtLeast(0f)
             if (s <= 0.004f) continue
-            val mid = -90f + (i + 0.5f) * step
-            val a1 = mid - step / 2f + gap
-            val a2 = mid + step / 2f - gap
+            val am = if (i == fIdx) 1f else 1f - fm
+            if (am <= 0.01f) continue
             c.save()
             c.scale(s, s, ax, ay)
-            sector(r1, rr, a1, a2, 14f * d * sc)
+            sector(r1, rr, ta0[i] + gap, ta1[i] - gap, 14f * d * sc)
             tile.style = Paint.Style.FILL
-            tile.color = Color.argb((0.97f * s.coerceIn(0f, 1f) * oa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
+            tile.color = Color.argb((0.97f * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
             c.drawPath(path, tile)
             c.restore()
         }
-        // helle, größere Kachel pro Eintrag: blendet ein/aus wie im Video
+        // helle Kachel blendet ein, ragt ein wenig nach außen
         for (i in 0 until n) {
             val h = hov[i].x.coerceIn(0f, 1f)
             val s = os[i].x.coerceIn(0f, 1f)
-            if (h <= 0.01f || s <= 0.3f) continue
-            val mid = -90f + (i + 0.5f) * step
-            val half = step / 2f - gap + (step / 2f * 0.17f) * h
-            val ro = rr + 7f * d * sc * h
-            val ri = r1 - 3f * d * sc * h
-            sector(ri, ro, mid - half, mid + half, 17f * d * sc)
+            val am = if (i == fIdx) 1f else 1f - fm
+            if (h <= 0.01f || s <= 0.3f || am <= 0.01f) continue
+            sector(r1, rr + 7f * d * sc * h, ta0[i] + gap, ta1[i] - gap, 14f * d * sc)
             blob.style = Paint.Style.FILL
-            blob.color = Color.argb((h * oa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
+            blob.color = Color.argb((h * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
             c.drawPath(path, blob)
         }
-        // Symbole: dunkel, wo die Hervorhebung liegt
+        // Symbole
         for (i in 0 until n) {
             val s = os[i].x.coerceIn(0f, 1f)
-            if (s <= 0.02f) continue
-            val mid = -90f + (i + 0.5f) * step
+            val am = if (i == fIdx) 1f else 1f - fm
+            if (s <= 0.02f || am <= 0.01f) continue
+            val mid = (ta0[i] + ta1[i]) / 2f
             val cover = hov[i].x.coerceIn(0f, 1f)
             val rad = Math.toRadians(mid.toDouble())
-            val rm = (rr + r1) / 2f + 3f * d * sc * cover
+            val rm = (rr + r1) / 2f + 4f * d * sc * cover
             val cx = ax + sx * rm * cos(rad).toFloat()
             val cy = ay + rm * sin(rad).toFloat()
             items[i].icon?.let { bmp ->
-                val z = 25f * d * sc * (0.9f + 0.1f * s) * (1f + 0.14f * cover)
+                val z = 25f * d * sc * (0.9f + 0.1f * s) * (1f + 0.16f * cover)
                 icon.colorFilter = if (items[i].tint) PorterDuffColorFilter(Pie.blend(onDark, onLight, cover), PorterDuff.Mode.SRC_IN) else null
-                icon.alpha = (s * oa * 255).toInt()
+                icon.alpha = (s * oa * am * 255).toInt()
                 c.drawBitmap(bmp, null, RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), icon)
             }
         }
@@ -460,9 +579,46 @@ internal class PieView(
         if (sa > 0.004f) {
             c.save()
             c.scale(0.88f + 0.12f * sl.x, 0.88f + 0.12f * sl.x, ax, ay)
-            if (topOk) slider(c, true, valTop, topIcon, sa * oa)
-            if (botOk) slider(c, false, valBot, botIcon, sa * oa)
+            if (topOk) slider(c, true, valTop, topIcon, sa * oa * (1f - fm))
+            if (botOk) slider(c, false, valBot, botIcon, sa * oa * (1f - fm))
             c.restore()
+        }
+        // Ordner: Unterkacheln auf einem Bogen außen
+        if (fm > 0.01f && fIdx in items.indices) {
+            val sub = items[fIdx].sub
+            val m = sub.size
+            val r2 = rr + 40f * d * sc
+            val stp = subStep(m)
+            for (kx in 0 until m) {
+                val so = subOs[kx].x.coerceIn(0f, 1.2f)
+                if (so <= 0.01f) continue
+                val h = subHov[kx].x.coerceIn(0f, 1f)
+                val ang = subAng(kx, m)
+                val half = stp / 2f - 1.6f + 2.4f * h
+                c.save()
+                c.scale(so.coerceAtMost(1.05f), so.coerceAtMost(1.05f), ax, ay)
+                val aa = (fm * oa * so.coerceIn(0f, 1f))
+                sector(r2 - 27f * d * sc - 2f * d * sc * h, r2 + 27f * d * sc + 7f * d * sc * h, ang - half, ang + half, 15f * d * sc)
+                tile.style = Paint.Style.FILL
+                tile.color = Color.argb((0.97f * aa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
+                c.drawPath(path, tile)
+                if (h > 0.01f) {
+                    blob.style = Paint.Style.FILL
+                    blob.color = Color.argb((h * aa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
+                    c.drawPath(path, blob)
+                }
+                val rad = Math.toRadians(ang.toDouble())
+                val rm = r2 + 3f * d * sc * h
+                val cx = ax + sx * rm * cos(rad).toFloat()
+                val cy = ay + rm * sin(rad).toFloat()
+                sub[kx].icon?.let { bmp ->
+                    val z = 30f * d * sc * (1f + 0.16f * h)
+                    icon.colorFilter = if (sub[kx].tint) PorterDuffColorFilter(Pie.blend(onDark, onLight, h), PorterDuff.Mode.SRC_IN) else null
+                    icon.alpha = (aa * 255).toInt()
+                    c.drawBitmap(bmp, null, RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), icon)
+                }
+                c.restore()
+            }
         }
         c.restore()
 
@@ -502,20 +658,38 @@ internal class PieView(
         stroke.strokeCap = Paint.Cap.ROUND
         stroke.color = Color.argb((0.97f * a * 255).toInt(), Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
         arcDraw(c, rectA, pa, pb, stroke)
-        val startA = if (top) -14f else 80f
-        val farA = if (top) -80f else 14f
+        // 0 liegt am Rand (oben bzw. unten), 100 in der Mitte
+        val startA = if (top) -80f else 80f
+        val farA = if (top) -14f else 14f
+        val dir = if (farA > startA) 1f else -1f
         val kp = startA + (farA - startA) * v
         val lightC = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
-        stroke.color = lightC
-        if (v > 0.004f) arcDraw(c, rectA, minOf(startA, kp), maxOf(startA, kp), stroke)
-        else arcDraw(c, rectA, startA - 0.2f, startA + 0.2f, stroke)
+        val gapDeg = Math.toDegrees((7f * d * sc / mid).toDouble()).toFloat()
+        val endFill = kp - dir * gapDeg
+        if (v > 0.02f && dir * (endFill - startA) > 0f) {
+            // Füllung: vorne gerade, kurz vor dem Strich zu Ende; hinten rund
+            stroke.color = lightC
+            stroke.strokeCap = Paint.Cap.BUTT
+            arcDraw(c, rectA, minOf(startA, endFill), maxOf(startA, endFill), stroke)
+            val sr = Math.toRadians(startA.toDouble())
+            fill.style = Paint.Style.FILL
+            fill.color = lightC
+            c.drawCircle(ax + sx * mid * cos(sr).toFloat(), ay + mid * sin(sr).toFloat(), sw / 2f, fill)
+        } else if (v > 0.02f) {
+            val sr = Math.toRadians(startA.toDouble())
+            fill.style = Paint.Style.FILL
+            fill.color = lightC
+            c.drawCircle(ax + sx * mid * cos(sr).toFloat(), ay + mid * sin(sr).toFloat(), sw / 2f, fill)
+        }
         if (v < 0.92f) {
             val da = Math.toRadians(farA.toDouble())
+            fill.style = Paint.Style.FILL
             fill.color = Color.argb((0.85f * a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
             c.drawCircle(ax + sx * mid * cos(da).toFloat(), ay + mid * sin(da).toFloat(), 2.6f * d * sc, fill)
         }
         // Strich am Griff: wandert mit dem Finger
         val kr = Math.toRadians(kp.toDouble())
+        stroke.strokeCap = Paint.Cap.ROUND
         stroke.strokeWidth = 3.4f * d
         stroke.color = lightC
         c.drawLine(
@@ -523,9 +697,9 @@ internal class PieView(
             ax + sx * (sr0 + sw + 5f * d) * cos(kr).toFloat(), ay + (sr0 + sw + 5f * d) * sin(kr).toFloat(), stroke,
         )
         // Symbol am Anfang des Bogens
-        val sr = Math.toRadians(startA.toDouble())
-        val kx = ax + sx * mid * cos(sr).toFloat()
-        val ky = ay + mid * sin(sr).toFloat()
+        val sr2 = Math.toRadians(startA.toDouble())
+        val kx = ax + sx * mid * cos(sr2).toFloat()
+        val ky = ay + mid * sin(sr2).toFloat()
         ic?.let { bmp ->
             val z = 17f * d * sc
             icon.colorFilter = PorterDuffColorFilter(if (v > 0.06f) pal[3] else pal[4], PorterDuff.Mode.SRC_IN)
