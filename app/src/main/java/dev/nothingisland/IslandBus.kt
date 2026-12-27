@@ -190,6 +190,11 @@ data class IslandSettings(
     val pieIconSize: Int = 25,
     val pieClock: Boolean = true,
     val pieLabel: Boolean = true,
+    val pieOutline: Int = 0,
+    val pieTileColor: Int = 0,
+    val pieHiColor: Int = 0,
+    val pieIconColor: Int = 0,
+    val pieSliderColor: Int = 0,
     val pieHideLand: Boolean = true,
     val pieHideLock: Boolean = true,
     /** Regler außen am Ring: 0 aus, 1 Medienlautstärke, 2 Klingelton, 3 Helligkeit. */
@@ -796,6 +801,11 @@ object IslandBus {
             pieIconSize = p.getInt("pieIconSize", d.pieIconSize),
             pieClock = p.getBoolean("pieClock", d.pieClock),
             pieLabel = p.getBoolean("pieLabel", d.pieLabel),
+            pieOutline = p.getInt("pieOutline", d.pieOutline),
+            pieTileColor = p.getInt("pieTileColor", d.pieTileColor),
+            pieHiColor = p.getInt("pieHiColor", d.pieHiColor),
+            pieIconColor = p.getInt("pieIconColor", d.pieIconColor),
+            pieSliderColor = p.getInt("pieSliderColor", d.pieSliderColor),
             pieHideLand = p.getBoolean("pieHideLand", d.pieHideLand),
             pieHideLock = p.getBoolean("pieHideLock", d.pieHideLock),
             pieTop = p.getInt("pieTop", d.pieTop),
@@ -929,6 +939,11 @@ object IslandBus {
             .putInt("pieIconSize", s.pieIconSize)
             .putBoolean("pieClock", s.pieClock)
             .putBoolean("pieLabel", s.pieLabel)
+            .putInt("pieOutline", s.pieOutline)
+            .putInt("pieTileColor", s.pieTileColor)
+            .putInt("pieHiColor", s.pieHiColor)
+            .putInt("pieIconColor", s.pieIconColor)
+            .putInt("pieSliderColor", s.pieSliderColor)
             .putBoolean("pieHideLand", s.pieHideLand)
             .putBoolean("pieHideLock", s.pieHideLock)
             .putInt("pieTop", s.pieTop)

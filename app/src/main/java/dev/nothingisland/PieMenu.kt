@@ -95,27 +95,39 @@ internal object Pie {
     private var palKey = Int.MIN_VALUE
     private var palVal: IntArray = IntArray(0)
 
-    /** Farben: [hell, Kachel, Spur, Symbol auf hell, Symbol auf dunkel]. Eigene Farbe oder Material You. */
+    fun readable(bg: Int): Int {
+        val lum = (0.299f * Color.red(bg) + 0.587f * Color.green(bg) + 0.114f * Color.blue(bg)) / 255f
+        return if (lum > 0.55f) Color.rgb(18, 30, 22) else Color.rgb(244, 248, 244)
+    }
+
+    /** Farben: [hell, Kachel, Spur, Symbol auf hell, Symbol auf dunkel, Regler-Füllung]. */
     fun palette(ctx: Context): IntArray {
-        val custom = runCatching { IslandBus.settings.value.pieColor }.getOrDefault(0)
-        val key = if (custom != 0) custom else 1 + android.os.Build.VERSION.SDK_INT
+        val s = runCatching { IslandBus.settings.value }.getOrNull()
+        val custom = s?.pieColor ?: 0
+        val key = java.util.Objects.hash(custom, s?.pieTileColor ?: 0, s?.pieHiColor ?: 0, s?.pieIconColor ?: 0, s?.pieSliderColor ?: 0, android.os.Build.VERSION.SDK_INT)
         if (key == palKey && palVal.isNotEmpty()) return palVal
-        val res: IntArray
+        val res = IntArray(6)
         if (custom != 0) {
             val hsv = FloatArray(3)
             Color.colorToHSV(custom, hsv)
-            val h = hsv[0]; val s = hsv[1]
-            fun hv(sat: Float, v: Float) = Color.HSVToColor(floatArrayOf(h, sat.coerceIn(0f, 1f), v))
-            res = intArrayOf(hv(s * 0.5f, 0.86f), hv(s * 0.85f, 0.17f), hv(s * 0.9f, 0.12f), hv(s * 1.6f + 0.1f, 0.2f), hv(s * 0.25f, 0.95f))
+            val h = hsv[0]; val sat = hsv[1]
+            fun hv(sa: Float, v: Float) = Color.HSVToColor(floatArrayOf(h, sa.coerceIn(0f, 1f), v))
+            res[0] = hv(sat * 0.5f, 0.86f); res[1] = hv(sat * 0.85f, 0.17f); res[2] = hv(sat * 0.9f, 0.12f); res[3] = hv(sat * 1.6f + 0.1f, 0.2f); res[4] = hv(sat * 0.25f, 0.95f)
         } else if (android.os.Build.VERSION.SDK_INT >= 31) {
             val l = ctx.getColor(android.R.color.system_accent1_200)
             val a8 = ctx.getColor(android.R.color.system_accent1_800)
             val a9 = ctx.getColor(android.R.color.system_accent1_900)
             val black = Color.rgb(8, 10, 9)
-            res = intArrayOf(l, blend(a8, black, 0.6f), blend(a9, black, 0.45f), blend(a9, black, 0.2f), ctx.getColor(android.R.color.system_accent1_100))
+            res[0] = l; res[1] = blend(a8, black, 0.6f); res[2] = blend(a9, black, 0.45f); res[3] = blend(a9, black, 0.2f); res[4] = ctx.getColor(android.R.color.system_accent1_100)
         } else {
-            res = intArrayOf(Color.rgb(168, 213, 169), Color.rgb(28, 43, 33), Color.rgb(22, 34, 26), Color.rgb(20, 52, 30), Color.rgb(214, 238, 216))
+            res[0] = Color.rgb(168, 213, 169); res[1] = Color.rgb(28, 43, 33); res[2] = Color.rgb(22, 34, 26); res[3] = Color.rgb(20, 52, 30); res[4] = Color.rgb(214, 238, 216)
         }
+        if (s != null) {
+            if (s.pieTileColor != 0) { res[1] = s.pieTileColor or (0xFF shl 24); res[2] = blend(res[1], Color.BLACK, 0.4f) }
+            if (s.pieHiColor != 0) { res[0] = s.pieHiColor or (0xFF shl 24); res[3] = readable(res[0]) }
+            if (s.pieIconColor != 0) res[4] = s.pieIconColor or (0xFF shl 24)
+        }
+        res[5] = if (s != null && s.pieSliderColor != 0) (s.pieSliderColor or (0xFF shl 24)) else res[0]
         palKey = key; palVal = res
         return res
     }
@@ -228,6 +240,7 @@ internal class PieView(
     private val tAlpha = st.pieTileAlpha.coerceIn(20, 100) / 100f
     private val sr0 = rr + 16f * d * sc
     private val sr0min = rr + 6f * d * sc
+    private val minOffDeg = Math.toDegrees(((sw * 0.78f + 16.5f * d * sc) / (sr0 + sw / 2f)).toDouble()).toFloat()
     private val sg = Spr()
     private val sx = if (fromRight) -1f else 1f
     private val n = items.size.coerceAtLeast(1)
@@ -410,7 +423,7 @@ internal class PieView(
         val fi = folderIdx
         val sub = items[fi].sub
         val m = sub.size
-        if (dist < rr - 6f * d * sc) {
+        if (dist < rr - 14f * d * sc) {
             labelText = items[fi].name + " ›"
             closeFolder()
             return
@@ -443,7 +456,7 @@ internal class PieView(
         val phi = phiOf(dx, dy)
         if (folderIdx >= 0) { updateFolder(dist, phi); kick(); return }
         layout()
-        if (armed && sel in 0 until n && items[sel].sub.isNotEmpty() && dist > rr + 8f * d * sc && phi >= ta0[sel] - 4f && phi <= ta1[sel] + 4f) {
+        if (armed && sel in 0 until n && items[sel].sub.isNotEmpty() && dist > rr - 2f * d * sc && phi >= ta0[sel] - 5f && phi <= ta1[sel] + 5f) {
             openFolder(sel)
             updateFolder(dist, phi)
             kick()
@@ -474,7 +487,8 @@ internal class PieView(
         }
         if (slActive > 0) {
             val kind = if (slActive == 1) topKind else bottomKind
-            val v = if (slActive == 1) ((phi.coerceIn(-80f, -6f) + 80f) / 74f) else ((80f - phi.coerceIn(6f, 80f)) / 74f)
+            val ang = if (slActive == 1) (phi.coerceIn(-90f, -6f) + 90f) else (90f - phi.coerceIn(6f, 90f))
+            val v = ((ang - minOffDeg) / (84f - minOffDeg)).coerceIn(0f, 1f)
             val f = v.coerceIn(0f, 1f)
             val cur = if (slActive == 1) valTop else valBot
             if (abs(f - cur) > 0.004f) {
@@ -559,6 +573,13 @@ internal class PieView(
             tile.style = Paint.Style.FILL
             tile.color = Color.argb((tAlpha * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
             c.drawPath(path, tile)
+            if (st.pieOutline > 0) {
+                tile.style = Paint.Style.STROKE
+                tile.strokeWidth = st.pieOutline * d
+                tile.color = Color.argb((0.5f * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
+                c.drawPath(path, tile)
+                tile.style = Paint.Style.FILL
+            }
             c.restore()
         }
         // helle Kachel blendet ein, ragt ein wenig nach außen
@@ -669,39 +690,29 @@ internal class PieView(
         val s0 = sr0min + (sr0 - sr0min) * sg.x.coerceIn(0f, 1f)
         val mid = s0 + sw / 2f
         rectA.set(ax - mid, ay - mid, ax + mid, ay + mid)
-        val pa = if (top) -80f else 6f
-        val pb = if (top) -6f else 80f
+        // Halbkreis bis zum Bildschirmrand: 0 liegt am Rand, 100 in der Mitte
+        val startA = if (top) -90f else 90f
+        val farA = if (top) -6f else 6f
+        val dir = if (farA > startA) 1f else -1f
+        val span = abs(farA - startA)
         stroke.strokeWidth = sw
         stroke.strokeCap = Paint.Cap.ROUND
         stroke.color = Color.argb((0.97f * a * 255).toInt(), Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
-        arcDraw(c, rectA, pa, pb, stroke)
-        // 0 liegt am Rand (oben bzw. unten), 100 in der Mitte
-        val startA = if (top) -80f else 80f
-        val farA = if (top) -6f else 6f
-        val dir = if (farA > startA) 1f else -1f
-        val kp = startA + (farA - startA) * v
-        val lightC = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
+        arcDraw(c, rectA, minOf(startA, farA), maxOf(startA, farA), stroke)
+        val sc5 = pal[5]
+        val lightC = Color.argb((a * 255).toInt(), Color.red(sc5), Color.green(sc5), Color.blue(sc5))
+        val kp = startA + dir * (minOffDeg + (span - minOffDeg) * v)
         val gapDeg = Math.toDegrees((7f * d * sc / mid).toDouble()).toFloat()
         val endFill = kp - dir * gapDeg
-        if (v > 0.02f && dir * (endFill - startA) > 0f) {
-            // Füllung: vorne gerade, kurz vor dem Strich zu Ende; hinten rund
+        if (v > 0.004f) {
             stroke.color = lightC
             stroke.strokeCap = Paint.Cap.BUTT
             arcDraw(c, rectA, minOf(startA, endFill), maxOf(startA, endFill), stroke)
-            val sr = Math.toRadians(startA.toDouble())
-            fill.style = Paint.Style.FILL
-            fill.color = lightC
-            c.drawCircle(ax + sx * mid * cos(sr).toFloat(), ay + mid * sin(sr).toFloat(), sw / 2f, fill)
-        } else if (v > 0.02f) {
-            val sr = Math.toRadians(startA.toDouble())
-            fill.style = Paint.Style.FILL
-            fill.color = lightC
-            c.drawCircle(ax + sx * mid * cos(sr).toFloat(), ay + mid * sin(sr).toFloat(), sw / 2f, fill)
         }
         if (v < 0.92f) {
             val da = Math.toRadians(farA.toDouble())
             fill.style = Paint.Style.FILL
-            fill.color = Color.argb((0.85f * a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
+            fill.color = Color.argb((0.85f * a * 255).toInt(), Color.red(sc5), Color.green(sc5), Color.blue(sc5))
             c.drawCircle(ax + sx * mid * cos(da).toFloat(), ay + mid * sin(da).toFloat(), 2.6f * d * sc, fill)
         }
         // Strich am Griff: wandert mit dem Finger
@@ -713,13 +724,13 @@ internal class PieView(
             ax + sx * (s0 - 5f * d) * cos(kr).toFloat(), ay + (s0 - 5f * d) * sin(kr).toFloat(),
             ax + sx * (s0 + sw + 5f * d) * cos(kr).toFloat(), ay + (s0 + sw + 5f * d) * sin(kr).toFloat(), stroke,
         )
-        // Symbol am Anfang des Bogens
-        val sr2 = Math.toRadians(startA.toDouble())
-        val kx = ax + sx * mid * cos(sr2).toFloat()
-        val ky = ay + mid * sin(sr2).toFloat()
+        // Symbol nahe am Rand, also vor dem Strich
+        val ia = Math.toRadians((startA + dir * Math.toDegrees(((sw * 0.78f) / mid).toDouble()).toFloat()).toDouble())
+        val kx = ax + sx * mid * cos(ia).toFloat()
+        val ky = ay + mid * sin(ia).toFloat()
         ic?.let { bmp ->
             val z = 17f * d * sc
-            icon.colorFilter = PorterDuffColorFilter(if (v > 0.06f) pal[3] else pal[4], PorterDuff.Mode.SRC_IN)
+            icon.colorFilter = PorterDuffColorFilter(if (v > 0.004f) Pie.readable(sc5) else pal[4], PorterDuff.Mode.SRC_IN)
             icon.alpha = (a * 255).toInt()
             c.drawBitmap(bmp, null, RectF(kx - z / 2, ky - z / 2, kx + z / 2, ky + z / 2), icon)
         }

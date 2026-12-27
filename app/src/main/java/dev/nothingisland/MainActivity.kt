@@ -512,7 +512,38 @@ class MainActivity : ComponentActivity() {
         }
         Spacer(Modifier.height(10.dp))
         Reveal(4) {
+            FoldCard("FARBEN IM DETAIL", false) {
+                ColorPick("Kacheln", s.pieTileColor, "Automatisch aus der Akzentfarbe") { c -> edit { it.copy(pieTileColor = c) } }
+                Spacer(Modifier.height(8.dp))
+                ColorPick("Hervorhebung", s.pieHiColor, "Automatisch aus der Akzentfarbe") { c -> edit { it.copy(pieHiColor = c) } }
+                Spacer(Modifier.height(8.dp))
+                ColorPick("Symbole", s.pieIconColor, "Automatisch") { c -> edit { it.copy(pieIconColor = c) } }
+                Spacer(Modifier.height(8.dp))
+                ColorPick("Regler", s.pieSliderColor, "Wie die Hervorhebung") { c -> edit { it.copy(pieSliderColor = c) } }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Reveal(4) {
             FoldCard("DESIGN", false) {
+                SettingLabel("Stil-Vorlagen")
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val presets: List<Pair<String, (IslandSettings) -> IslandSettings>> = listOf(
+                        "STANDARD" to { x -> x.copy(pieCorner = 14, pieGap = 20, pieRing = 82, pieSliderW = 28, pieGrow = 60, pieTileAlpha = 97, pieScrim = 100, pieOutline = 0, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0) },
+                        "ECKIG" to { x -> x.copy(pieCorner = 3, pieGap = 12, pieSliderW = 22, pieGrow = 50) },
+                        "KAPSEL" to { x -> x.copy(pieCorner = 30, pieGap = 40, pieRing = 70, pieSliderW = 22, pieGrow = 80) },
+                        "GLAS" to { x -> x.copy(pieTileAlpha = 55, pieScrim = 40, pieOutline = 1) },
+                        "KONTRAST" to { x -> x.copy(pieScrim = 130, pieOutline = 1, pieTileColor = android.graphics.Color.rgb(10, 10, 10), pieHiColor = android.graphics.Color.WHITE, pieIconColor = android.graphics.Color.WHITE, pieSliderColor = android.graphics.Color.WHITE) },
+                    )
+                    presets.forEach { (nm, fn) ->
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50)).border(1.dp, CardBorder, RoundedCornerShape(50))
+                                .clickable { edit { fn(it) } }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) { Text(nm, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                SettingSlider("Rand um die Kacheln", if (s.pieOutline == 0) "aus" else "${s.pieOutline} dp", s.pieOutline.toFloat(), 0f..4f) { v -> edit { it.copy(pieOutline = v.roundToInt()) } }
                 SettingSlider("Rundung der Kacheln", "${s.pieCorner} dp", s.pieCorner.toFloat(), 0f..30f) { v -> edit { it.copy(pieCorner = v.roundToInt()) } }
                 SettingSlider("Abstand der Kacheln", "%.1f°".format(s.pieGap / 10f), s.pieGap.toFloat(), 0f..60f) { v -> edit { it.copy(pieGap = (v / 2f).roundToInt() * 2) } }
                 SettingSlider("Dicke des Rings", "${s.pieRing} dp", s.pieRing.toFloat(), 50f..100f) { v -> edit { it.copy(pieRing = v.roundToInt()) } }
@@ -628,6 +659,42 @@ class MainActivity : ComponentActivity() {
                     Text("+  " + tl.name, color = AppAccent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { add(tl.key) }.padding(vertical = 8.dp))
                 }
             }
+        }
+    }
+
+    /** Farbwahl: Automatik, feste Farben oder Farbton, Sättigung und Helligkeit. */
+    @Composable
+    private fun ColorPick(label: String, value: Int, autoName: String, onChange: (Int) -> Unit) {
+        SettingLabel(label)
+        fun hsvC(h: Float, sa: Float, v: Float) = android.graphics.Color.HSVToColor(floatArrayOf(h, sa, v))
+        val swatches = listOf(
+            hsvC(0f, 0f, 1f), hsvC(0f, 0f, 0.6f), hsvC(0f, 0f, 0.08f),
+            hsvC(0f, 0.7f, 0.92f), hsvC(25f, 0.75f, 0.95f), hsvC(48f, 0.7f, 0.95f), hsvC(138f, 0.6f, 0.8f),
+            hsvC(190f, 0.6f, 0.9f), hsvC(212f, 0.6f, 0.92f), hsvC(268f, 0.5f, 0.92f), hsvC(332f, 0.55f, 0.95f),
+        )
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF161616))
+                    .border(if (value == 0) 2.dp else 1.dp, if (value == 0) Color.White else CardBorder, CircleShape)
+                    .clickable { onChange(0) },
+                contentAlignment = Alignment.Center,
+            ) { Text("A", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
+            swatches.forEach { col ->
+                val sel = value == col
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(Color(col))
+                        .border(if (sel) 2.dp else 1.dp, if (sel) Color.White else CardBorder, CircleShape)
+                        .clickable { onChange(col) },
+                )
+            }
+        }
+        if (value == 0) {
+            Text(autoName, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+        } else {
+            val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(value, it) }
+            SettingSlider("Farbton", "${hsv[0].roundToInt()}°", hsv[0], 0f..359f) { v -> onChange(hsvC(v.coerceIn(0f, 359f), hsv[1], hsv[2])) }
+            SettingSlider("Sättigung", "${(hsv[1] * 100).roundToInt()} %", hsv[1] * 100f, 0f..100f) { v -> onChange(hsvC(hsv[0], v / 100f, hsv[2])) }
+            SettingSlider("Helligkeit", "${(hsv[2] * 100).roundToInt()} %", hsv[2] * 100f, 3f..100f) { v -> onChange(hsvC(hsv[0], hsv[1], v / 100f)) }
         }
     }
 
@@ -2543,7 +2610,7 @@ private fun PiePreview(s: IslandSettings) {
     LaunchedEffect(n) { while (true) { delay(1300); hi = (hi + 1) % n } }
     val idx by animateFloatAsState(hi.toFloat(), spring(dampingRatio = 0.72f, stiffness = 170f), label = "previewIdx")
     val pctx = androidx.compose.ui.platform.LocalContext.current
-    val pal = remember(pctx, s.pieColor) { Pie.palette(pctx) }
+    val pal = remember(pctx, s.pieColor, s.pieTileColor, s.pieHiColor, s.pieIconColor, s.pieSliderColor) { Pie.palette(pctx) }
     val shape = RoundedCornerShape(24.dp)
     Box(Modifier.fillMaxWidth().height(210.dp).clip(shape).border(1.dp, CardBorder, shape).background(Color(0xFF0C0C0C))) {
         Canvas(Modifier.fillMaxSize()) {
@@ -2577,8 +2644,8 @@ private fun PiePreview(s: IslandSettings) {
                     fp.style = android.graphics.Paint.Style.STROKE; fp.strokeCap = android.graphics.Paint.Cap.ROUND; fp.strokeWidth = sw; fp.color = color
                     c.drawArc(rect, if (fromRight) 180f - pb else pa, pb - pa, false, fp)
                 }
-                if (s.pieTop in 1..3) { arc(-80f, -6f, pal[2]); arc(-80f, -44f, pal[0]) }
-                if (s.pieBottom in 1..3) { arc(6f, 80f, pal[2]); arc(44f, 80f, pal[0]) }
+                if (s.pieTop in 1..3) { arc(-90f, -6f, pal[2]); arc(-90f, -46f, pal[5]) }
+                if (s.pieBottom in 1..3) { arc(6f, 90f, pal[2]); arc(46f, 90f, pal[5]) }
                 for (i in 0 until n) {
                     val mid = -90f + (i + 0.5f) * step
                     val h = (1f - abs(i - idx)).coerceIn(0f, 1f)
