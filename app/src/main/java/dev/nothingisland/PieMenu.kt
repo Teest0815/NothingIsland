@@ -117,9 +117,15 @@ internal object Pie {
     /** Farben: [hell, Kachel, Spur, Symbol auf hell, Symbol auf dunkel, Regler-Füllung]. */
     fun palette(ctx: Context): IntArray {
         val s = runCatching { IslandBus.settings.value }.getOrNull()
-        val custom = s?.pieColor ?: 0
-        val key = java.util.Objects.hash(custom, s?.pieStyle ?: 0, s?.pieTileColor ?: 0, s?.pieHiColor ?: 0, s?.pieIconColor ?: 0, s?.pieSliderColor ?: 0, android.os.Build.VERSION.SDK_INT)
+        val key = java.util.Objects.hash(s?.pieColor ?: 0, s?.pieStyle ?: 0, s?.pieTileColor ?: 0, s?.pieHiColor ?: 0, s?.pieIconColor ?: 0, s?.pieSliderColor ?: 0, android.os.Build.VERSION.SDK_INT)
         if (key == palKey && palVal.isNotEmpty()) return palVal
+        val res = paletteFor(ctx, s)
+        palKey = key; palVal = res
+        return res
+    }
+
+    fun paletteFor(ctx: Context, s: IslandSettings?): IntArray {
+        val custom = s?.pieColor ?: 0
         val res = IntArray(6)
         if (s?.pieStyle == 1) {
             res[0] = Color.rgb(242, 242, 242); res[1] = Color.rgb(15, 15, 15); res[2] = Color.rgb(38, 38, 38); res[3] = Color.BLACK; res[4] = Color.WHITE
@@ -144,7 +150,6 @@ internal object Pie {
             if (s.pieIconColor != 0) res[4] = s.pieIconColor or (0xFF shl 24)
         }
         res[5] = if (s != null && s.pieSliderColor != 0) (s.pieSliderColor or (0xFF shl 24)) else res[0]
-        palKey = key; palVal = res
         return res
     }
 
