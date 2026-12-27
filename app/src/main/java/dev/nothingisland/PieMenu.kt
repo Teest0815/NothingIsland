@@ -35,6 +35,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.sqrt
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -190,8 +192,8 @@ internal class PieView(
     private val botIcon = Pie.sliderIcon(bottomKind)
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tile = Paint(Paint.ANTI_ALIAS_FLAG).apply { pathEffect = CornerPathEffect(15f * d * sc) }
-    private val blob = Paint(Paint.ANTI_ALIAS_FLAG).apply { pathEffect = CornerPathEffect(22f * d * sc) }
+    private val tile = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val blob = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER }
@@ -233,7 +235,7 @@ internal class PieView(
             open.step(dt, 380f, 24f)
             os.forEach { it.step(dt, 430f, 22f) }
             sl.step(dt, 300f, 22f)
-            hov.forEach { it.step(dt, 520f, 30f) }
+            hov.forEach { it.step(dt, 760f, 42f) }
             hi.step(dt, 330f, 24f)
             hiA.step(dt, 420f, 30f)
             lab.step(dt, 520f, 28f)
@@ -280,7 +282,7 @@ internal class PieView(
         }
         if (slActive > 0) {
             val kind = if (slActive == 1) topKind else bottomKind
-            val v = if (slActive == 1) ((phi.coerceIn(-84f, -8f) + 84f) / 76f) else ((84f - phi.coerceIn(8f, 84f)) / 76f)
+            val v = if (slActive == 1) ((phi.coerceIn(-80f, -14f) + 80f) / 66f) else ((80f - phi.coerceIn(14f, 80f)) / 66f)
             val f = v.coerceIn(0f, 1f)
             val cur = if (slActive == 1) valTop else valBot
             if (abs(f - cur) > 0.004f) {
@@ -306,6 +308,63 @@ internal class PieView(
         sel = -1; slActive = 0
         kick()
         if (pick != null) onPick(pick)
+    }
+
+    private fun pt(r: Float, th: Float, out: FloatArray) {
+        val a = Math.toRadians(th.toDouble())
+        out[0] = ax + sx * r * cos(a).toFloat()
+        out[1] = ay + r * sin(a).toFloat()
+    }
+    private val tp = FloatArray(2)
+    private fun arcTo(r: Float, a: Float, b: Float, first: Boolean) {
+        val steps = (abs(b - a) / 1.2f).toInt().coerceAtLeast(2)
+        for (j in 0..steps) {
+            pt(r, a + (b - a) * j / steps, tp)
+            if (first && j == 0) path.moveTo(tp[0], tp[1]) else path.lineTo(tp[0], tp[1])
+        }
+    }
+    /** Rundung um (cx,cy) von Punkt p1 nach p2 (kürzester Weg). */
+    private fun fillet(cx: Float, cy: Float, x1: Float, y1: Float, x2: Float, y2: Float) {
+        val a1 = atan2((y1 - cy).toDouble(), (x1 - cx).toDouble())
+        var a2 = atan2((y2 - cy).toDouble(), (x2 - cx).toDouble())
+        var da = a2 - a1
+        while (da > Math.PI) da -= 2 * Math.PI
+        while (da < -Math.PI) da += 2 * Math.PI
+        val rad = hypot((x1 - cx).toDouble(), (y1 - cy).toDouble())
+        for (j in 1..8) {
+            val aa = a1 + da * j / 8.0
+            path.lineTo(cx + (rad * cos(aa)).toFloat(), cy + (rad * sin(aa)).toFloat())
+        }
+    }
+    /** Ringstück mit stark abgerundeten Ecken (th0 < th1, logische Winkel). */
+    private fun sector(ri: Float, ro: Float, th0: Float, th1: Float, rIn: Float) {
+        val R = rIn.coerceAtMost((ro - ri) / 2f - 1f).coerceAtLeast(1f)
+        val dO = Math.toDegrees(asin((R / (ro - R)).toDouble())).toFloat()
+        val dI = Math.toDegrees(asin((R / (ri + R)).toDouble())).toFloat()
+        val lo = sqrt(((ro - R) * (ro - R) - R * R).toDouble()).toFloat()
+        val li = sqrt(((ri + R) * (ri + R) - R * R).toDouble()).toFloat()
+        val c = FloatArray(2); val a = FloatArray(2); val b = FloatArray(2)
+        path.reset()
+        // außen entlang
+        arcTo(ro, th0 + dO, th1 - dO, true)
+        // Ecke außen/th1
+        pt(ro - R, th1 - dO, c); pt(ro, th1 - dO, a); pt(lo, th1, b)
+        fillet(c[0], c[1], a[0], a[1], b[0], b[1])
+        // Kante th1 nach innen
+        pt(li, th1, b); path.lineTo(b[0], b[1])
+        // Ecke innen/th1
+        pt(ri + R, th1 - dI, c); pt(li, th1, a); pt(ri, th1 - dI, b)
+        fillet(c[0], c[1], a[0], a[1], b[0], b[1])
+        // innen zurück
+        arcTo(ri, th1 - dI, th0 + dI, false)
+        // Ecke innen/th0
+        pt(ri + R, th0 + dI, c); pt(ri, th0 + dI, a); pt(li, th0, b)
+        fillet(c[0], c[1], a[0], a[1], b[0], b[1])
+        pt(lo, th0, b); path.lineTo(b[0], b[1])
+        // Ecke außen/th0
+        pt(ro - R, th0 + dO, c); pt(lo, th0, a); pt(ro, th0 + dO, b)
+        fillet(c[0], c[1], a[0], a[1], b[0], b[1])
+        path.close()
     }
 
     private fun arcDraw(c: Canvas, rect: RectF, pa: Float, pb: Float, p: Paint) {
@@ -334,49 +393,38 @@ internal class PieView(
         c.drawText(timeText, tx, ay + 2f * d, big)
         c.drawText(dateText, tx, ay + 16f * d * sc, small)
 
-        val gap = 1.6f
-        rectO.set(ax - rr, ay - rr, ax + rr, ay + rr)
-        rectI.set(ax - r1, ay - r1, ax + r1, ay + r1)
-        // dunkle Kacheln
+        val gap = 3.4f
+        // dunkle Grundscheibe hinter den Kacheln
+        val baseA = (0.9f * oa * os.maxOf { it.x }.coerceIn(0f, 1f) * 255).toInt()
+        fill.color = Color.argb(baseA, Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
+        c.drawCircle(ax, ay, rr + 9f * d * sc, fill)
+        // abgerundete dunkle Kacheln
         for (i in 0 until n) {
             val s = os[i].x.coerceAtLeast(0f)
             if (s <= 0.004f) continue
             val mid = -90f + (i + 0.5f) * step
             val a1 = mid - step / 2f + gap
             val a2 = mid + step / 2f - gap
-            val start = if (fromRight) 180f - a2 else a1
-            val sweep = a2 - a1
             c.save()
             c.scale(s, s, ax, ay)
-            path.reset()
-            path.arcTo(rectO, start, sweep)
-            path.arcTo(rectI, start + sweep, -sweep)
-            path.close()
-            val alpha = s.coerceIn(0f, 1f)
+            sector(r1, rr, a1, a2, 17f * d * sc)
             tile.style = Paint.Style.FILL
-            tile.color = Color.argb((0.96f * alpha * oa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
+            tile.color = Color.argb((0.97f * s.coerceIn(0f, 1f) * oa * 255).toInt(), Color.red(tileC), Color.green(tileC), Color.blue(tileC))
             c.drawPath(path, tile)
             c.restore()
         }
-        // helle Hervorhebung: gleitet zwischen den Kacheln
-        val ha = hiA.x.coerceIn(0f, 1f)
-        if (ha > 0.01f) {
-            val mid = -90f + (hi.x + 0.5f) * step
-            val half = step / 2f * 1.22f
-            val a1 = mid - half
-            val a2 = mid + half
-            val start = if (fromRight) 180f - a2 else a1
-            val sweep = a2 - a1
-            val ro = rr + 9f * d * sc
-            val ri = (r1 - 7f * d * sc).coerceAtLeast(r0 * 0.9f)
-            val rO = RectF(ax - ro, ay - ro, ax + ro, ay + ro)
-            val rI = RectF(ax - ri, ay - ri, ax + ri, ay + ri)
-            path.reset()
-            path.arcTo(rO, start, sweep)
-            path.arcTo(rI, start + sweep, -sweep)
-            path.close()
+        // helle, größere Kachel pro Eintrag: blendet ein/aus wie im Video
+        for (i in 0 until n) {
+            val h = hov[i].x.coerceIn(0f, 1f)
+            val s = os[i].x.coerceIn(0f, 1f)
+            if (h <= 0.01f || s <= 0.3f) continue
+            val mid = -90f + (i + 0.5f) * step
+            val half = step / 2f - gap + (step / 2f * 0.34f) * h
+            val ro = rr + 8f * d * sc * h
+            val ri = r1 - 8f * d * sc * h
+            sector(ri, ro, mid - half, mid + half, 21f * d * sc)
             blob.style = Paint.Style.FILL
-            blob.color = Color.argb((ha * oa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
+            blob.color = Color.argb((h * oa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
             c.drawPath(path, blob)
         }
         // Symbole: dunkel, wo die Hervorhebung liegt
@@ -384,9 +432,9 @@ internal class PieView(
             val s = os[i].x.coerceIn(0f, 1f)
             if (s <= 0.02f) continue
             val mid = -90f + (i + 0.5f) * step
-            val cover = ((1f - abs(i - hi.x)) * ha).coerceIn(0f, 1f)
+            val cover = hov[i].x.coerceIn(0f, 1f)
             val rad = Math.toRadians(mid.toDouble())
-            val rm = (rr + r1) / 2f + 2f * d * cover
+            val rm = (rr + r1) / 2f
             val cx = ax + sx * rm * cos(rad).toFloat()
             val cy = ay + rm * sin(rad).toFloat()
             items[i].icon?.let { bmp ->
@@ -437,21 +485,32 @@ internal class PieView(
     private fun slider(c: Canvas, top: Boolean, v: Float, ic: Bitmap?, a: Float) {
         val mid = sr0 + sw / 2f
         rectA.set(ax - mid, ay - mid, ax + mid, ay + mid)
-        val pa = if (top) -84f else 8f
-        val pb = if (top) -8f else 84f
+        val pa = if (top) -80f else 14f
+        val pb = if (top) -14f else 80f
         stroke.strokeWidth = sw
-        stroke.color = Color.argb((0.96f * a * 255).toInt(), Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.color = Color.argb((0.97f * a * 255).toInt(), Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
         arcDraw(c, rectA, pa, pb, stroke)
-        val kp = if (top) -84f + 76f * v else 84f - 76f * v
-        val fa = if (top) -84f else kp
-        val fb = if (top) kp else 84f
-        if (fb - fa > 0.5f) {
+        val kp = if (top) -80f + 66f * v else 80f - 66f * v
+        val fa = if (top) -80f else kp
+        val fb = if (top) kp else 80f
+        if (fb - fa > 0.3f) {
             stroke.color = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
             arcDraw(c, rectA, fa, fb, stroke)
+        } else {
+            stroke.color = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
+            arcDraw(c, rectA, kp - 0.2f, kp + 0.2f, stroke)
+        }
+        // kleiner Punkt am Mittelende
+        if (v < 0.9f) {
+            val da = Math.toRadians((if (top) -14.0 else 14.0))
+            fill.color = Color.argb((0.85f * a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
+            c.drawCircle(ax + sx * mid * cos(da).toFloat(), ay + mid * sin(da).toFloat(), 2.6f * d * sc, fill)
         }
         // dünner Strich am Randende
-        val ea = if (top) -88f else 88f
+        val ea = if (top) -90f else 90f
         val er = Math.toRadians(ea.toDouble())
+        stroke.strokeCap = Paint.Cap.BUTT
         stroke.strokeWidth = 3f * d
         stroke.color = Color.argb((a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
         c.drawLine(
