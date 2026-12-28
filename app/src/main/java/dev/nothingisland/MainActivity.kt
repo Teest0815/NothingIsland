@@ -2050,33 +2050,334 @@ class MainActivity : ComponentActivity() {
     private fun TileEditor(s: IslandSettings) {
         val sel = s.quickTiles.split(',').filter { QuickActions.tile(it) != null }
         fun set(list: List<String>) = edit { it.copy(quickTiles = list.joinToString(",")) }
-        ReorderList(sel, { f, to -> set(sel.toMutableList().also { l -> l.add(to, l.removeAt(f)) }) }) { i, key, h ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DragHandle(h)
-                Text("${i + 1}", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
-                Text(QuickActions.tile(key)?.name ?: key, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                MiniButton("✕", true) { set(sel.filter { it != key }) }
-            }
-        }
+        QuickBoard(sel) { set(it) }
         if (sel.size < 24) AppTilePicker(sel) { set(sel + it) }
         if (sel.size < 24) HaDevicePicker(sel) { set(sel + it) }
-        val free = QuickActions.tiles.filter { it.key !in sel }
-        if (free.isNotEmpty() && sel.size < 24) {
-            Spacer(Modifier.height(6.dp))
-            Text("Hinzufügen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
-            free.forEach { t ->
-                Text(
-                    "+  ${t.name}",
-                    color = AppAccent,
-                    fontSize = 14.sp,
-                    modifier = Modifier
+    }
+
+    /** Schnellmenü der Island als Vorschau: Funktionen hineinziehen, Kacheln halten und verschieben. */
+    @Composable
+    private fun QuickBoard(sel: List<String>, onChange: (List<String>) -> Unit) {
+        val d = LocalDensity.current.density
+        val haptic = LocalHapticFeedback.current
+        val scope = rememberCoroutineScope()
+        val bgC = ButtonBg.toArgb()
+        val redC = NothingRed.toArgb()
+        val fgC = Fg.toArgb()
+        val grayC = TextGray.toArgb()
+        val maxN = 24
+        val palKeys = remember(sel) { QuickActions.tiles.map { it.key }.filter { it !in sel } }
+        val icoCache = remember { HashMap<String, Pair<android.graphics.Bitmap, Boolean>>() }
+        fun iconFor(k: String): Pair<android.graphics.Bitmap, Boolean> = icoCache.getOrPut(k) {
+            val app = if (k.startsWith("app:")) QuickActions.appIcon(k.removePrefix("app:")) else null
+            if (app != null) app.asAndroidBitmap() to false
+            else QuickActions.icon(QuickActions.tile(k)?.icon ?: "grid").asAndroidBitmap() to true
+        }
+        fun nameOf(k: String) = QuickActions.tile(k)?.name ?: k
+        var selected by remember { mutableIntStateOf(-1) }
+        var palSel by remember { mutableIntStateOf(-1) }
+        var pressPal by remember { mutableIntStateOf(-1) }
+        var dragKey by remember { mutableStateOf<String?>(null) }
+        var dragFrom by remember { mutableIntStateOf(-1) }
+        var dragPos by remember { mutableStateOf(Offset.Zero) }
+        var insIdx by remember { mutableIntStateOf(-1) }
+        val prog = remember { Animatable(1f) }
+        val pop = remember { Animatable(1f) }
+        var popId by remember { mutableStateOf<String?>(null) }
+        val lift = remember { Animatable(1f) }
+        val fly = remember { Animatable(1f) }
+        var flyKey by remember { mutableStateOf<String?>(null) }
+        var flyFrom by remember { mutableStateOf(Offset.Zero) }
+        var flyTo by remember { mutableStateOf<Offset?>(null) }
+        val lastR = remember { HashMap<String, android.graphics.RectF>() }
+        val prevR = remember { HashMap<String, android.graphics.RectF>() }
+        val selIdx = if (selected in sel.indices) selected else -1
+        val pFill = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+        val pLine = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE } }
+        val pIcon = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG) }
+        val pText = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.MONOSPACE } }
+        val rf = remember { android.graphics.RectF() }
+
+        Column(Modifier.fillMaxWidth()) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wPx = constraints.maxWidth.toFloat()
+                val rest = if (dragFrom in sel.indices) sel.filterIndexed { i, _ -> i != dragFrom } else sel
+                val canInsert = dragKey != null && insIdx >= 0 && (dragFrom >= 0 || sel.size < maxN)
+                val display: List<String?> = if (canInsert) rest.toMutableList<String?>().also { it.add(insIdx.coerceIn(0, rest.size), null) } else rest
+                val lay = quickLayout(display, wPx, d)
+                val boardH = maxOf(lay.total, quickLayout(sel.map<String, String?> { it } + listOf<String?>(null), wPx, d).total)
+                val cell = 50f * d
+                val cg = 8f * d
+                val cols = ((wPx + cg) / (cell + cg)).toInt().coerceAtLeast(3)
+                val rows = ((palKeys.size + cols - 1) / cols).coerceAtLeast(1)
+                val palTop = boardH + 54f * d
+                val totalH = palTop + rows * (cell + cg)
+                val padL = (wPx - (cols * (cell + cg) - cg)) / 2f
+
+                fun palHit(p: Offset): Int {
+                    if (p.y < palTop || p.x < padL) return -1
+                    val col = ((p.x - padL) / (cell + cg)).toInt()
+                    val row = ((p.y - palTop) / (cell + cg)).toInt()
+                    if (col !in 0 until cols) return -1
+                    val idx = row * cols + col
+                    return if (idx in palKeys.indices) idx else -1
+                }
+                fun tileHit(p: Offset, list: List<String>): Int {
+                    val l = quickLayout(list, wPx, d)
+                    return l.rects.indexOfFirst { it.contains(p.x, p.y) }
+                }
+                fun insertAt(p: Offset, restList: List<String>): Int {
+                    if (p.y > boardH + 6f * d || p.y < 0f) return -1
+                    if (restList.isEmpty()) return 0
+                    val l = quickLayout(restList, wPx, d)
+                    var best = 0
+                    var bd = Float.MAX_VALUE
+                    l.rects.forEachIndexed { i, r ->
+                        val dd = hypot(p.x - r.centerX(), p.y - r.centerY())
+                        if (dd < bd) { bd = dd; best = i }
+                    }
+                    val r = l.rects[best]
+                    return if (p.y > r.bottom || (p.x > r.centerX() && p.y >= r.top)) best + 1 else best
+                }
+                fun resetDrag() { dragKey = null; dragFrom = -1; insIdx = -1 }
+
+                val sig = display.joinToString("|") { it ?: "∅" }
+                LaunchedEffect(sig) {
+                    prevR.clear()
+                    lastR.forEach { (k, v) -> prevR[k] = android.graphics.RectF(v) }
+                    prog.snapTo(0f)
+                    prog.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 520f))
+                }
+                LaunchedEffect(insIdx) {
+                    if (insIdx >= 0 && dragKey != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+
+                Canvas(
+                    Modifier
                         .fillMaxWidth()
-                        .clickable { set(sel + t.key) }
-                        .padding(vertical = 8.dp),
-                )
+                        .height((totalH / d).dp)
+                        .pointerInput(sel, wPx) {
+                            detectTapGestures(onPress = { off ->
+                                pressPal = if (off.y > boardH + 6f * d) palHit(off) else -1
+                                tryAwaitRelease()
+                                pressPal = -1
+                            }) { off ->
+                                if (off.y <= boardH + 6f * d) {
+                                    val i = tileHit(off, sel)
+                                    selected = if (i == selIdx) -1 else i
+                                    palSel = -1
+                                } else {
+                                    val pp = palHit(off)
+                                    palSel = if (pp == palSel) -1 else pp
+                                    selected = -1
+                                }
+                            }
+                        }
+                        .pointerInput(sel, wPx) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { off ->
+                                    if (off.y <= boardH + 6f * d) {
+                                        val i = tileHit(off, sel)
+                                        if (i >= 0) { dragKey = sel[i]; dragFrom = i }
+                                    } else {
+                                        val pp = palHit(off)
+                                        if (pp >= 0) { dragKey = palKeys[pp]; dragFrom = -1 }
+                                    }
+                                    if (dragKey != null) {
+                                        selected = -1; palSel = -1
+                                        dragPos = off
+                                        val restList = if (dragFrom >= 0) sel.filterIndexed { i, _ -> i != dragFrom } else sel
+                                        insIdx = insertAt(off, restList)
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        scope.launch { lift.snapTo(0f); lift.animateTo(1f, spring(0.5f, 520f)) }
+                                    }
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    if (dragKey != null) {
+                                        dragPos += amount
+                                        val restList = if (dragFrom >= 0) sel.filterIndexed { i, _ -> i != dragFrom } else sel
+                                        insIdx = insertAt(dragPos, restList)
+                                    }
+                                },
+                                onDragEnd = {
+                                    val key = dragKey
+                                    if (key != null) {
+                                        val restList = if (dragFrom >= 0) sel.filterIndexed { i, _ -> i != dragFrom } else sel
+                                        val gp = Offset(dragPos.x, dragPos.y - 40f * d)
+                                        if (insIdx >= 0 && (dragFrom >= 0 || sel.size < maxN)) {
+                                            val l = restList.toMutableList()
+                                            val at = insIdx.coerceIn(0, l.size)
+                                            l.add(at, key)
+                                            popId = "$key#${l.take(at).count { it == key }}"
+                                            val tr = quickLayout(l, wPx, d).rects[at]
+                                            flyKey = key; flyFrom = gp; flyTo = Offset(tr.centerX(), tr.centerY())
+                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+                                            scope.launch { pop.snapTo(0f); pop.animateTo(1f, spring(0.42f, 420f)) }
+                                            onChange(l)
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        } else if (dragFrom >= 0) {
+                                            flyKey = key; flyFrom = gp; flyTo = null
+                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+                                            onChange(restList)
+                                            selected = -1
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                    }
+                                    resetDrag()
+                                },
+                                onDragCancel = { resetDrag() },
+                            )
+                        },
+                ) {
+                    drawIntoCanvas { cv ->
+                        val c = cv.nativeCanvas
+                        // Seiten wie im echten Schnellmenü
+                        lay.cards.forEachIndexed { pi, card ->
+                            pFill.style = android.graphics.Paint.Style.FILL
+                            pFill.color = android.graphics.Color.rgb(6, 6, 6)
+                            c.drawRoundRect(card, 22f * d, 22f * d, pFill)
+                            pLine.strokeWidth = 1f * d
+                            pLine.color = android.graphics.Color.rgb(42, 42, 42)
+                            c.drawRoundRect(card, 22f * d, 22f * d, pLine)
+                            pText.textAlign = android.graphics.Paint.Align.LEFT
+                            pText.textSize = 9f * d
+                            pText.color = android.graphics.Color.argb(150, 255, 255, 255)
+                            c.drawText(if (lay.cards.size > 1) "SEITE ${pi + 1}" else "SCHNELLMENÜ", 14f * d, card.top + 15f * d, pText)
+                        }
+                        if (sel.isEmpty() && dragKey == null) {
+                            pText.textAlign = android.graphics.Paint.Align.CENTER
+                            pText.textSize = 11f * d
+                            pText.color = android.graphics.Color.argb(140, 255, 255, 255)
+                            c.drawText("Funktionen von unten hierher ziehen", wPx / 2f, lay.cards[0].top + 20f * d + 30f * d, pText)
+                        }
+                        val counts = HashMap<String, Int>()
+                        val newLast = HashMap<String, android.graphics.RectF>()
+                        display.forEachIndexed { j, key ->
+                            val base = key ?: "∅"
+                            val occ = counts.getOrDefault(base, 0)
+                            counts[base] = occ + 1
+                            val id = "$base#$occ"
+                            val cur = lay.rects[j]
+                            val pr = prevR[id] ?: cur
+                            val f = prog.value
+                            rf.set(pr.left + (cur.left - pr.left) * f, pr.top + (cur.top - pr.top) * f, pr.right + (cur.right - pr.right) * f, pr.bottom + (cur.bottom - pr.bottom) * f)
+                            newLast[id] = android.graphics.RectF(rf)
+                            val popS = if (id == popId) 0.35f + 0.65f * pop.value else 1f
+                            c.save()
+                            if (popS != 1f) c.scale(popS, popS, rf.centerX(), rf.centerY())
+                            if (key == null) {
+                                pLine.strokeWidth = 1.6f * d
+                                pLine.color = android.graphics.Color.argb(170, 255, 255, 255)
+                                pLine.pathEffect = android.graphics.DashPathEffect(floatArrayOf(7f * d, 5f * d), 0f)
+                                c.drawRoundRect(rf, 14f * d, 14f * d, pLine)
+                                pLine.pathEffect = null
+                            } else {
+                                val isSel = dragKey == null && j == selIdx
+                                pFill.color = if (isSel) fgC else bgC
+                                c.drawRoundRect(rf, 14f * d, 14f * d, pFill)
+                                val (bmp, tint) = iconFor(key)
+                                val z = (if (tint) 20f else 26f) * d
+                                val cxm = rf.centerX()
+                                val cym = rf.centerY() - 5f * d
+                                pIcon.colorFilter = if (tint) android.graphics.PorterDuffColorFilter(if (isSel) android.graphics.Color.BLACK else fgC, android.graphics.PorterDuff.Mode.SRC_IN) else null
+                                c.drawBitmap(bmp, null, android.graphics.RectF(cxm - z / 2, cym - z / 2, cxm + z / 2, cym + z / 2), pIcon)
+                                pText.textAlign = android.graphics.Paint.Align.CENTER
+                                pText.textSize = 8f * d
+                                pText.color = if (isSel) android.graphics.Color.BLACK else grayC
+                                var nm = nameOf(key)
+                                while (nm.length > 2 && pText.measureText(nm) > rf.width() - 8f * d) nm = nm.dropLast(2) + "…"
+                                c.drawText(nm, rf.centerX(), rf.bottom - 7f * d, pText)
+                            }
+                            c.restore()
+                        }
+                        lastR.clear(); lastR.putAll(newLast)
+                        // Kopfzeile
+                        val dk = dragKey
+                        val head = when {
+                            dk != null && dragFrom >= 0 && insIdx < 0 -> "LOSLASSEN ENTFERNT DIE KACHEL"
+                            dk != null && dragFrom < 0 && sel.size >= maxN -> "DAS MENÜ IST VOLL"
+                            dk != null -> nameOf(dk).uppercase()
+                            selIdx >= 0 -> nameOf(sel[selIdx]).uppercase()
+                            sel.isEmpty() -> "NOCH LEER"
+                            else -> "KACHELN HALTEN UND ZIEHEN  ·  ${sel.size}/$maxN"
+                        }
+                        pText.textAlign = android.graphics.Paint.Align.LEFT
+                        pText.textSize = 11f * d
+                        pText.color = if (dk != null && dragFrom >= 0 && insIdx < 0) android.graphics.Color.rgb(255, 110, 110) else android.graphics.Color.argb(230, 255, 255, 255)
+                        c.drawText(head, 4f * d, boardH + 24f * d, pText)
+                        // Palette
+                        pText.textSize = 10f * d
+                        pText.color = android.graphics.Color.argb(150, 255, 255, 255)
+                        c.drawText(if (palKeys.isEmpty()) "ALLE FUNKTIONEN SIND IM MENÜ" else "FUNKTIONEN  ·  AUF DAS MENÜ ZIEHEN", padL, boardH + 44f * d, pText)
+                        palKeys.forEachIndexed { i, k ->
+                            val col = i % cols
+                            val row = i / cols
+                            val l = padL + col * (cell + cg)
+                            val tp = palTop + row * (cell + cg)
+                            val isPal = i == palSel
+                            pFill.color = if (isPal) fgC else bgC
+                            c.drawRoundRect(android.graphics.RectF(l, tp, l + cell, tp + cell), 14f * d, 14f * d, pFill)
+                            val (bmp, tint) = iconFor(k)
+                            val z = (if (tint) 24f else 30f) * d
+                            pIcon.colorFilter = if (tint) android.graphics.PorterDuffColorFilter(if (isPal) android.graphics.Color.BLACK else fgC, android.graphics.PorterDuff.Mode.SRC_IN) else null
+                            c.drawBitmap(bmp, null, android.graphics.RectF(l + (cell - z) / 2, tp + (cell - z) / 2, l + (cell + z) / 2, tp + (cell + z) / 2), pIcon)
+                        }
+                        // Name der gedrückten oder gewählten Funktion
+                        val hp = if (dk != null) -1 else if (pressPal >= 0) pressPal else palSel
+                        if (hp in palKeys.indices) {
+                            val nm = nameOf(palKeys[hp]).uppercase()
+                            pText.textSize = 11f * d
+                            pText.textAlign = android.graphics.Paint.Align.CENTER
+                            val tw = pText.measureText(nm) + 24f * d
+                            val mx = padL + (hp % cols) * (cell + cg) + cell / 2f
+                            val tl = (mx - tw / 2f).coerceIn(4f * d, wPx - tw - 4f * d)
+                            val tt = palTop + (hp / cols) * (cell + cg) - 32f * d
+                            pFill.color = android.graphics.Color.WHITE
+                            c.drawRoundRect(android.graphics.RectF(tl, tt, tl + tw, tt + 25f * d), 12.5f * d, 12.5f * d, pFill)
+                            pText.color = android.graphics.Color.BLACK
+                            c.drawText(nm, tl + tw / 2f, tt + 17f * d, pText)
+                        }
+                        // Gezogene Kachel
+                        fun ghost(gk: String, gx: Float, gy: Float, scl: Float, al: Float) {
+                            pFill.style = android.graphics.Paint.Style.FILL
+                            pFill.color = android.graphics.Color.argb((70 * al).toInt(), 0, 0, 0)
+                            c.drawCircle(gx, gy + 5f * d * scl, 31f * d * scl, pFill)
+                            pFill.color = androidx.core.graphics.ColorUtils.setAlphaComponent(fgC, (255 * al).toInt().coerceIn(0, 255))
+                            c.drawCircle(gx, gy, 28f * d * scl, pFill)
+                            val (bmp, tint) = iconFor(gk)
+                            val z = 28f * d * scl
+                            pIcon.colorFilter = if (tint) android.graphics.PorterDuffColorFilter(android.graphics.Color.BLACK, android.graphics.PorterDuff.Mode.SRC_IN) else null
+                            pIcon.alpha = (255 * al).toInt().coerceIn(0, 255)
+                            c.drawBitmap(bmp, null, android.graphics.RectF(gx - z / 2, gy - z / 2, gx + z / 2, gy + z / 2), pIcon)
+                            pIcon.alpha = 255
+                        }
+                        if (dk != null) ghost(dk, dragPos.x, dragPos.y - 40f * d, 0.7f + 0.3f * lift.value, 1f)
+                        val fk = flyKey
+                        if (fk != null && fly.value < 1f) {
+                            val f = fly.value
+                            val to = flyTo
+                            if (to != null) ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.45f * f, 1f - f * f)
+                            else ghost(fk, flyFrom.x, flyFrom.y, 1f - 0.7f * f, 1f - f)
+                        }
+                    }
+                }
+            }
+            val selKey = sel.getOrNull(selIdx)
+            if (selKey != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(nameOf(selKey), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    MiniButton("✕  ENTFERNEN", true) { onChange(sel.filterIndexed { j, _ -> j != selIdx }); selected = -1 }
+                }
+            }
+            if (palSel in palKeys.indices) {
+                val pk = palKeys[palSel]
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(nameOf(pk), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    MiniButton("＋  HINZUFÜGEN", sel.size < maxN) { onChange(sel + pk); palSel = -1 }
+                }
             }
         }
     }
@@ -2576,6 +2877,54 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
             maxLines = 1,
         )
     }
+}
+
+/** Seiten und Kachel-Positionen des Schnellmenüs: je Seite zwei Reihen mit vier Kacheln, Regler füllen eine Reihe. */
+private class QLay(val rects: List<android.graphics.RectF>, val cards: List<android.graphics.RectF>, val total: Float)
+
+private fun quickLayout(keys: List<String?>, w: Float, d: Float): QLay {
+    val pad = 10f * d
+    val cellH = 46f * d
+    val gx = 8f * d
+    val gy = 8f * d
+    val cardGap = 14f * d
+    val head = 20f * d
+    val inner = w - 2f * pad
+    val cellW = (inner - 3f * gx) / 4f
+    val rows = ArrayList<List<Int>>()
+    var cur = ArrayList<Int>()
+    keys.forEachIndexed { i, k ->
+        if (k != null && k.startsWith("hal:")) {
+            if (cur.isNotEmpty()) { rows += cur; cur = ArrayList() }
+            rows += listOf(i)
+        } else {
+            cur += i
+            if (cur.size == 4) { rows += cur; cur = ArrayList() }
+        }
+    }
+    if (cur.isNotEmpty()) rows += cur
+    val pages = rows.chunked(2).ifEmpty { listOf(emptyList()) }
+    val rects = MutableList(keys.size) { android.graphics.RectF() }
+    val cards = ArrayList<android.graphics.RectF>()
+    var y = 0f
+    for (pg in pages) {
+        val nRows = pg.size.coerceAtLeast(1)
+        val ch = head + nRows * cellH + (nRows - 1) * gy + pad
+        cards.add(android.graphics.RectF(0f, y, w, y + ch))
+        pg.forEachIndexed { r, row ->
+            val ty = y + head + r * (cellH + gy)
+            if (row.size == 1 && keys[row[0]]?.startsWith("hal:") == true) {
+                rects[row[0]].set(pad, ty, w - pad, ty + cellH)
+            } else {
+                row.forEachIndexed { c, idx ->
+                    val l = pad + c * (cellW + gx)
+                    rects[idx].set(l, ty, l + cellW, ty + cellH)
+                }
+            }
+        }
+        y += ch + cardGap
+    }
+    return QLay(rects, cards, y - cardGap)
 }
 
 /** Liste mit Ziehgriff: am "≡" halten und ziehen, die Zeile tauscht live den Platz. */
