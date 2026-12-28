@@ -718,7 +718,8 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth()) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val wPx = constraints.maxWidth.toFloat()
-                val ringH = (if (inFolder) 404f else 292f) * d
+                val hasFolder = rootSlots.any { Pie.isFolder(it) } || (dragKey?.let { Pie.isFolder(it) } == true)
+                val ringH = (if (hasFolder) 392f else 292f) * d
                 val cell = 50f * d
                 val cg = 8f * d
                 val cols = ((wPx + cg) / (cell + cg)).toInt().coerceAtLeast(3)
@@ -736,7 +737,7 @@ class MainActivity : ComponentActivity() {
                 val rootN = rootSlots.size.coerceAtLeast(1)
                 val rMainIn = r1
                 val eIn = if (sub) rad + 8f * d else r1
-                val eOut = if (sub) rad + 54f * d else rad
+                val eOut = if (sub) rad + 46f * d else rad
                 val fMidDeg = if (sub) -90f + (openF + 0.5f) * 180f / rootN else 0f
                 fun stepOf(n: Int): Float = if (sub) minOf(24f, 170f / n.coerceAtLeast(1)) else 180f / n.coerceAtLeast(1)
                 fun startOf(n: Int): Float = if (!sub) -90f else (fMidDeg - stepOf(n) * n / 2f).coerceIn(-88f, 88f - stepOf(n) * n)
@@ -801,7 +802,7 @@ class MainActivity : ComponentActivity() {
                     if (insIdx >= 0 && dragKey != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
 
-                Box(Modifier.fillMaxWidth().animateContentSize(spring(0.9f, 320f)).clipToBounds()) {
+                Box(Modifier.fillMaxWidth().animateContentSize(spring(0.9f, 320f))) {
                 Canvas(
                     Modifier
                         .fillMaxWidth()
@@ -922,9 +923,6 @@ class MainActivity : ComponentActivity() {
                         val gap = 1.6f
                         val half = (stepOf(n) / 2f - gap).coerceAtLeast(2f)
                         val cornerR = (st.pieCorner.coerceIn(2, 20) * 0.8f) * d
-                        val shiftOff = (if (inFolder) -56f else 56f) * d * (1f - easeOut(modeA.t(420f)))
-                        c.save()
-                        c.translate(0f, shiftOff)
                         // dezenter Halbkreis als Hintergrund
                         pFill.style = android.graphics.Paint.Style.FILL
                         pFill.color = android.graphics.Color.argb(16, 255, 255, 255)
@@ -1009,7 +1007,6 @@ class MainActivity : ComponentActivity() {
                             pText.textSize = 24f * d
                             c.drawText("‹", cx + sx * rC * 0.38f, cy + 8f * d, pText)
                         } else c.drawText("${slots.size}/$maxSlots", cx + sx * rC * 0.38f, cy + 4f * d, pText)
-                        c.restore()
                         // Kopfzeile
                         val dk = dragKey
                         val head = when {
@@ -2498,7 +2495,7 @@ class MainActivity : ComponentActivity() {
                         fun ghost(gk: String, gx: Float, gy: Float, scl: Float, al: Float) {
                             pFill.style = android.graphics.Paint.Style.FILL
                             if (gk.startsWith("hal:")) {
-                                val gw = 170f * d * scl
+                                val gw = (wPx - 20f * d) * scl
                                 val gh = 42f * d * scl
                                 pFill.color = android.graphics.Color.argb((70 * al).toInt(), 0, 0, 0)
                                 c.drawRoundRect(android.graphics.RectF(gx - gw / 2, gy - gh / 2 + 5f * d, gx + gw / 2, gy + gh / 2 + 5f * d), 14f * d * scl, 14f * d * scl, pFill)

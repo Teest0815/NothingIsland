@@ -417,7 +417,7 @@ internal class PieView(
             last = now
             val el = now - t0
             if (!closing) {
-                for (i in 0 until n) if (el >= i * 11L) os[i].t = 1f
+                for (i in 0 until n) if (el >= 10L + (abs(-90f + (i + 0.5f) * step) / 90f * 90f).toLong()) os[i].t = 1f
                 if (el >= 70L) sl.t = 1f
                 if (dwellIdx >= 0 && folderIdx < 0 && sel == dwellIdx && now - dwellT >= 380L) {
                     val di = dwellIdx
@@ -760,6 +760,8 @@ internal class PieView(
             val am = if (i == fIdx) 1f else 1f - fm
             if (am <= 0.01f) continue
             c.save()
+            // Auffächern: die Kachel wächst aus dem Griff und dreht dabei aus der Mitte an ihren Platz
+            c.rotate(-sx * ((ta0[i] + ta1[i]) / 2f) * 0.5f * (1f - s).coerceAtLeast(0f), ax, ay)
             c.scale(s, s, ax, ay)
             sector(r1, rr, ta0[i] + gap, ta1[i] - gap, cr)
             tile.style = Paint.Style.FILL
@@ -788,19 +790,20 @@ internal class PieView(
         }
         // Symbole
         for (i in 0 until n) {
-            val s = os[i].x.coerceIn(0f, 1f)
+            val sRaw = os[i].x.coerceAtLeast(0f)
             val am = if (i == fIdx) 1f else 1f - fm
-            if (s <= 0.02f || am <= 0.01f) continue
-            val mid = (ta0[i] + ta1[i]) / 2f
+            if (sRaw <= 0.02f || am <= 0.01f) continue
+            val ph = ((sRaw - 0.35f) / 0.5f).coerceIn(0f, 1f)
+            val mid = (ta0[i] + ta1[i]) / 2f * (1f - 0.5f * (1f - sRaw).coerceAtLeast(0f))
             val cover = hov[i].x.coerceIn(0f, 1f)
             val rad = Math.toRadians(mid.toDouble())
-            val rm = (rr + r1) / 2f + 4f * d * sc * cover
+            val rm = ((rr + r1) / 2f + 4f * d * sc * cover) * sRaw
             val cx = ax + sx * rm * cos(rad).toFloat()
             val cy = ay + rm * sin(rad).toFloat()
             items[i].icon?.let { bmp ->
-                val z = st.pieIconSize.coerceIn(12, 40) * d * sc * (0.9f + 0.1f * s) * (1f + 0.16f * cover)
+                val z = st.pieIconSize.coerceIn(12, 40) * d * sc * (0.5f + 0.5f * ph) * (1f + 0.16f * cover)
                 icon.colorFilter = if (items[i].tint) PorterDuffColorFilter(Pie.blend(onDark, onLight, cover), PorterDuff.Mode.SRC_IN) else null
-                icon.alpha = (s * oa * am * 255).toInt()
+                icon.alpha = (ph * oa * am * 255).toInt()
                 c.drawBitmap(bmp, null, RectF(cx - z / 2, cy - z / 2, cx + z / 2, cy + z / 2), icon)
             }
         }
