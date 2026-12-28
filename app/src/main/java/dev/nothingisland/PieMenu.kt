@@ -87,6 +87,42 @@ internal object Pie {
 
     fun canBrightness(ctx: Context) = Settings.System.canWrite(ctx)
 
+    private fun streamOf(kind: Int) = if (kind == 1) AudioManager.STREAM_MUSIC else AudioManager.STREAM_RING
+
+    /** Was passiert, wenn man auf dem Symbol eines Reglers loslässt. */
+    fun toggleLabel(ctx: Context, kind: Int): String = runCatching {
+        when (kind) {
+            3 -> {
+                val auto = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                if (auto) "Auto-Helligkeit ausschalten" else "Auto-Helligkeit einschalten"
+            }
+            1, 2 -> {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (am.isStreamMute(streamOf(kind))) "Stumm aufheben" else "Stummschalten"
+            }
+            else -> ""
+        }
+    }.getOrDefault("")
+
+    /** Auto-Helligkeit an/aus, oder Medien/Klingelton stumm bzw. wieder laut. */
+    fun toggleSlider(ctx: Context, kind: Int) {
+        runCatching {
+            when (kind) {
+                3 -> {
+                    val auto = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                    Settings.System.putInt(
+                        ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        if (auto) Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL else Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
+                    )
+                }
+                1, 2 -> {
+                    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    am.adjustStreamVolume(streamOf(kind), AudioManager.ADJUST_TOGGLE_MUTE, 0)
+                }
+            }
+        }
+    }
+
     fun blend(a: Int, b: Int, t: Float): Int {
         val k = t.coerceIn(0f, 1f)
         fun ch(x: Int, y: Int) = (x + (y - x) * k).toInt().coerceIn(0, 255)
@@ -265,7 +301,8 @@ internal class PieView(
     private val sr0min = rr + st.pieSlGap.coerceIn(0, 40) * d * sc
     private val sr0 = maxOf(sr0min, rr + st.pieSlGapHov.coerceIn(0, 60) * d * sc)
     private val slStart = 90f - Math.toDegrees(asin(((sw / 2f + 3f * d * sc) / (sr0min + sw / 2f)).toDouble())).toFloat()
-    private val minOffDeg = Math.toDegrees(((sw * 0.78f + 16.5f * d * sc) / (sr0 + sw / 2f)).toDouble()).toFloat()
+    private val minOffDeg = Math.toDegrees(((sw * 0.5f + 10f * d * sc) / (sr0 + sw / 2f)).toDouble()).toFloat()
+    private var iconHot = 0 // Finger liegt auf dem Symbol eines Reglers: 1 oben, 2 unten
     private val sg = Spr()
     private val sx = if (fromRight) -1f else 1f
     private val n = items.size.coerceAtLeast(1)
@@ -542,6 +579,20 @@ internal class PieView(
         }
         if (slActive > 0) {
             val kind = if (slActive == 1) topKind else bottomKind
+            val tp = slActive == 1
+            val mid0 = sr0min + (sr0 - sr0min) * sg.x.coerceIn(0f, 1f) + sw / 2f
+            val za = Math.toRadians((if (tp) -6.0 else slStart.toDouble()))
+            val icx = ax + sx * mid0 * cos(za).toFloat()
+            val icy = ay + mid0 * sin(za).toFloat()
+            val onIcon = (kind == 1 || kind == 2 || kind == 3) && hypot(x - icx, y - icy) < 24f * d * sc
+            if (onIcon) {
+                if (iconHot != slActive) { iconHot = slActive; if (haptic) QuickActions.haptic(ctx, 1) }
+                labelText = Pie.toggleLabel(ctx, kind)
+                lab.t = 1f
+                kick()
+                return
+            }
+            iconHot = 0
             val full = if (slActive == 1) topFull - 6f else slStart - 6f
             val ang = if (slActive == 1) (-6f - phi.coerceIn(-topFull, -6f)) else (slStart - phi.coerceIn(6f, slStart))
             val v = ((ang - minOffDeg) / (full - minOffDeg)).coerceIn(0f, 1f)
@@ -559,6 +610,10 @@ internal class PieView(
 
     fun finish(commit: Boolean) {
         if (closing) return
+        val hot = iconHot
+        val hotKind = if (hot == 1) topKind else bottomKind
+        iconHot = 0
+        if (commit && hot > 0 && slActive == hot) Pie.toggleSlider(ctx, hotKind)
         val pick = when {
             !commit -> null
             folderIdx >= 0 -> if (subSel >= 0) items[folderIdx].sub[subSel].key else null

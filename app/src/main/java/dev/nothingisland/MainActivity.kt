@@ -657,9 +657,18 @@ class MainActivity : ComponentActivity() {
         val haptic = LocalHapticFeedback.current
         val st by IslandBus.settings.collectAsState()
         val pal = remember(st.pieStyle, st.pieColor, st.pieTileColor, st.pieHiColor, st.pieIconColor, st.pieSliderColor) { Pie.palette(ctx) }
-        val slots = csv.split(',').filter { it.isNotBlank() && !it.startsWith("slider:") && (Pie.isFolder(it) || QuickActions.tile(it) != null) }
-        fun set(l: List<String>) = onChange(l.joinToString(","))
-        val itemMap = remember(csv) { slots.associateWith { Pie.items(it).firstOrNull() } }
+        val rootSlots = csv.split(',').filter { it.isNotBlank() && !it.startsWith("slider:") && (Pie.isFolder(it) || QuickActions.tile(it) != null) }
+        var openF by remember { mutableIntStateOf(-1) }
+        val inFolder = openF in rootSlots.indices && Pie.isFolder(rootSlots[openF])
+        val slots: List<String> = if (inFolder) Pie.folderKeys(rootSlots[openF]).filter { !Pie.isFolder(it) } else rootSlots
+        fun set(l: List<String>) {
+            if (inFolder) {
+                val fk = rootSlots[openF]
+                val nk = Pie.folderKey(Pie.folderName(fk), l, Pie.folderIcon(fk))
+                onChange(rootSlots.toMutableList().also { it[openF] = nk }.joinToString(","))
+            } else onChange(l.joinToString(","))
+        }
+        val itemMap = remember(csv, openF) { slots.associateWith { Pie.items(it).firstOrNull() } }
         val palKeys = remember { listOf("fld:Ordner") + QuickActions.tiles.map { it.key } }
         val palIcons = remember {
             palKeys.map { k ->
@@ -669,6 +678,8 @@ class MainActivity : ComponentActivity() {
         }
         var selected by remember { mutableIntStateOf(-1) }
         var palSel by remember { mutableIntStateOf(-1) }
+        var dropF by remember { mutableIntStateOf(-1) }
+        val modeA = remember { Anim() }
         var dragKey by remember { mutableStateOf<String?>(null) }
         var dragFrom by remember { mutableIntStateOf(-1) }
         var dragPos by remember { mutableStateOf(Offset.Zero) }
@@ -737,6 +748,8 @@ class MainActivity : ComponentActivity() {
                     return (((phi + 90f) / 180f) * n).toInt().coerceIn(0, n - 1)
                 }
                 fun insertAt(p: Offset, restSize: Int): Int {
+                    val dk0 = dragKey
+                    if (inFolder && dk0 != null && Pie.isFolder(dk0)) return -1
                     val lx = (p.x - cx) * sx
                     val ly = p.y - cy
                     if (p.y > ringH + 6f * d || lx <= -10f * d || hypot(lx, ly) > rad + 60f * d) return -1
@@ -744,7 +757,24 @@ class MainActivity : ComponentActivity() {
                     return (((phi.coerceIn(-90f, 90f) + 90f) / 180f) * (restSize + 1)).toInt().coerceIn(0, restSize)
                 }
                 fun palItem(i: Int): String = palKeys[i]
-                fun resetDrag() { dragKey = null; dragFrom = -1; insIdx = -1 }
+                fun resetDrag() { dragKey = null; dragFrom = -1; insIdx = -1; dropF = -1 }
+                fun updateDrag(p: Offset) {
+                    val restList = if (dragFrom >= 0) slots.filterIndexed { i, _ -> i != dragFrom } else slots
+                    val dk0 = dragKey
+                    var df = -1
+                    if (!inFolder && dk0 != null && !Pie.isFolder(dk0) && restList.isNotEmpty()) {
+                        val lx = (p.x - cx) * sx
+                        val ly = p.y - cy
+                        val dist = hypot(lx, ly)
+                        if (lx > 0f && p.y <= ringH + 6f * d && dist >= r1 && dist <= rad + 8f * d) {
+                            val phi = Math.toDegrees(atan2(ly, lx).toDouble()).toFloat()
+                            val i = (((phi + 90f) / 180f) * restList.size).toInt().coerceIn(0, restList.size - 1)
+                            if (Pie.isFolder(restList[i]) && Pie.folderKeys(restList[i]).size < maxSlots) df = i
+                        }
+                    }
+                    if (df != dropF) { dropF = df; if (df >= 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                    insIdx = if (df >= 0) -1 else insertAt(p, restList.size)
+                }
 
                 val rest = if (dragFrom in slots.indices) slots.filterIndexed { i, _ -> i != dragFrom } else slots
                 val canInsert = dragKey != null && insIdx >= 0 && (dragFrom >= 0 || slots.size < maxSlots)
@@ -767,9 +797,14 @@ class MainActivity : ComponentActivity() {
                                 tryAwaitRelease()
                                 pressPal = -1
                             }) { off ->
-                                if (off.y <= ringH + 6f * d) {
+                                if (inFolder && ((off.y < 30f * d && (if (fromRight) off.x < wPx * 0.55f else off.x > wPx * 0.45f)) || (off.y <= ringH && hypot(off.x - cx, off.y - cy) < r1 * 0.85f))) {
+                                    openF = -1; selected = -1; palSel = -1; modeA.go(); epoch++
+                                } else if (off.y <= ringH + 6f * d) {
                                     val i = slotHit(off, slots.size)
-                                    selected = if (i == selIdx) -1 else i
+                                    if (!inFolder && i >= 0 && Pie.isFolder(slots[i])) {
+                                        openF = i; selected = -1; palSel = -1; modeA.go(); epoch++
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    } else selected = if (i == selIdx) -1 else i
                                     palSel = -1
                                 } else {
                                     val p = palHit(off)
@@ -792,8 +827,7 @@ class MainActivity : ComponentActivity() {
                                     if (dragKey != null) {
                                         selected = -1; palSel = -1
                                         dragPos = off
-                                        val restSize = if (dragFrom >= 0) slots.size - 1 else slots.size
-                                        insIdx = insertAt(off, restSize)
+                                        updateDrag(off)
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         liftA.go(); epoch++
                                     }
@@ -802,15 +836,28 @@ class MainActivity : ComponentActivity() {
                                     change.consume()
                                     if (dragKey != null) {
                                         dragPos += amount
-                                        val restSize = if (dragFrom >= 0) slots.size - 1 else slots.size
-                                        insIdx = insertAt(dragPos, restSize)
+                                        updateDrag(dragPos)
                                     }
                                 },
                                 onDragEnd = {
                                     val key = dragKey
                                     if (key != null) {
                                         val restList = if (dragFrom >= 0) slots.filterIndexed { i, _ -> i != dragFrom } else slots
-                                        if (insIdx >= 0 && (dragFrom >= 0 || slots.size < maxSlots)) {
+                                        if (dropF in restList.indices) {
+                                            val fk = restList[dropF]
+                                            val nk = Pie.folderKey(Pie.folderName(fk), Pie.folderKeys(fk) + key, Pie.folderIcon(fk))
+                                            val newRoot = restList.toMutableList().also { it[dropF] = nk }
+                                            popId = "$nk#${newRoot.take(dropF).count { it == nk }}"
+                                            val rA = Math.toRadians((-90f + (dropF + 0.5f) * 180f / newRoot.size).toDouble())
+                                            val rm2 = (rad + r1) / 2f
+                                            flyKey = key
+                                            flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
+                                            flyTo = Offset(cx + sx * rm2 * Math.cos(rA).toFloat(), cy + rm2 * Math.sin(rA).toFloat())
+                                            flyMode[0] = 0; flyDur[0] = 260f; flyA.go(); popA.go(); epoch++
+                                            set(newRoot)
+                                            selected = -1
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        } else if (insIdx >= 0 && (dragFrom >= 0 || slots.size < maxSlots)) {
                                             val l = restList.toMutableList()
                                             val at = insIdx.coerceIn(0, l.size)
                                             l.add(at, key)
@@ -823,7 +870,8 @@ class MainActivity : ComponentActivity() {
                                             flyTo = Offset(cx + sx * rm2 * Math.cos(rA).toFloat(), cy + rm2 * Math.sin(rA).toFloat())
                                             flyMode[0] = 0; flyDur[0] = 260f; flyA.go(); popA.go(); epoch++
                                             set(l)
-                                            selected = if (Pie.isFolder(key)) at else -1
+                                            selected = -1
+                                            if (!inFolder && Pie.isFolder(key)) { openF = at; modeA.go() }
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         } else if (dragFrom >= 0) {
                                             flyKey = key
@@ -869,7 +917,7 @@ class MainActivity : ComponentActivity() {
                             val pm = prevMids[id] ?: curMid
                             val mid = pm + (curMid - pm) * springEase(moveA.t(520f))
                             newLast[id] = mid
-                            val popS = if (id == popId) 0.35f + 0.65f * springEase(popA.t(460f)) else 1f
+                            val popS = (if (id == popId) 0.35f + 0.65f * springEase(popA.t(460f)) else 1f) * (0.55f + 0.45f * springEase(modeA.t(460f)))
                             val rmid = (rad + r1) / 2f
                             val pvx = cx + sx * rmid * Math.cos(Math.toRadians(mid.toDouble())).toFloat()
                             val pvy = cy + rmid * Math.sin(Math.toRadians(mid.toDouble())).toFloat()
@@ -883,7 +931,7 @@ class MainActivity : ComponentActivity() {
                                 c.drawPath(apath, pLine)
                                 pLine.pathEffect = null
                             } else {
-                                val isSel = dragKey == null && j == selIdx
+                                val isSel = (dragKey == null && j == selIdx) || (dragKey != null && j == dropF)
                                 pFill.color = if (isSel) pal[0] else pal[1]
                                 c.drawPath(apath, pFill)
                                 pLine.strokeWidth = 1f * d
@@ -909,21 +957,26 @@ class MainActivity : ComponentActivity() {
                         pText.textAlign = android.graphics.Paint.Align.CENTER
                         pText.textSize = 13f * d
                         pText.color = android.graphics.Color.WHITE
-                        c.drawText("${slots.size}/$maxSlots", cx + sx * r1 * 0.38f, cy + 4f * d, pText)
+                        if (inFolder) {
+                            pText.textSize = 24f * d
+                            c.drawText("‹", cx + sx * r1 * 0.38f, cy + 8f * d, pText)
+                        } else c.drawText("${slots.size}/$maxSlots", cx + sx * r1 * 0.38f, cy + 4f * d, pText)
                         // Kopfzeile
                         val dk = dragKey
                         val head = when {
+                            dk != null && dropF >= 0 -> "IN DEN ORDNER LEGEN"
                             dk != null && dragFrom >= 0 && insIdx < 0 -> "LOSLASSEN ENTFERNT DIE KACHEL"
                             dk != null && dragFrom < 0 && slots.size >= maxSlots -> "DER RING IST VOLL"
                             dk != null -> Pie.name(dk).uppercase()
                             selIdx >= 0 -> Pie.name(slots[selIdx]).uppercase()
+                            inFolder -> "‹  " + Pie.folderName(rootSlots[openF]).ifBlank { "Ordner" }.uppercase()
                             slots.isEmpty() -> "NOCH LEER"
                             else -> "KACHELN HALTEN UND ZIEHEN"
                         }
                         pText.textAlign = if (fromRight) android.graphics.Paint.Align.LEFT else android.graphics.Paint.Align.RIGHT
                         pText.textSize = 11f * d
-                        pText.color = if (dk != null && dragFrom >= 0 && insIdx < 0) android.graphics.Color.rgb(255, 110, 110) else android.graphics.Color.argb(230, 255, 255, 255)
-                        c.drawText(head, if (fromRight) 4f * d else wPx - 4f * d, 16f * d, pText)
+                        pText.color = if (dk != null && dropF < 0 && dragFrom >= 0 && insIdx < 0) android.graphics.Color.rgb(255, 110, 110) else android.graphics.Color.argb(230, 255, 255, 255)
+                        c.drawText(head, if (fromRight) 4f * d else wPx - 4f * d, 18f * d, pText)
                         // Palette
                         pText.textAlign = android.graphics.Paint.Align.LEFT
                         pText.textSize = 10f * d
@@ -991,7 +1044,7 @@ class MainActivity : ComponentActivity() {
                                 else -> ghost(fk, flyFrom.x, flyFrom.y, 1f - f, 1f - f)
                             }
                         }
-                        drawParticles(c, pFill, parts, partAt.x, partAt.y, partA.t(760f), d, pal[0])
+                        drawParticles(c, pFill, parts, partAt.x, partAt.y, partA.t(520f), d, pal[0])
                     }
                 }
             }
@@ -1017,7 +1070,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (slots.size < maxSlots) {
+            if (inFolder) PieFolderEditor(rootSlots[openF]) { nk -> onChange(rootSlots.toMutableList().also { it[openF] = nk }.joinToString(",")) }
+            if (!inFolder && slots.size < maxSlots) {
                 AppTilePicker(emptyList()) { set(slots + it) }
                 HaDevicePicker(emptyList()) { set(slots + it) }
             }
@@ -1031,6 +1085,7 @@ class MainActivity : ComponentActivity() {
         val scr = rememberScrollState()
         val total = PIE_PRESETS.size
         val pos = if (scr.maxValue > 0) (scr.value.toFloat() / scr.maxValue * (total - 1)).roundToInt() else 0
+        Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(scr).padding(vertical = 4.dp, horizontal = 2.dp),
@@ -1126,11 +1181,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (scr.canScrollForward) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
-            Text("›", color = Color.White, fontSize = 34.sp, modifier = Modifier.padding(end = 4.dp))
+        if (scr.canScrollForward) Canvas(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).size(16.dp, 30.dp)) {
+            val w = size.width; val h = size.height
+            drawLine(Color.White, Offset(w * 0.2f, h * 0.18f), Offset(w * 0.8f, h * 0.5f), 5f, StrokeCap.Round)
+            drawLine(Color.White, Offset(w * 0.8f, h * 0.5f), Offset(w * 0.2f, h * 0.82f), 5f, StrokeCap.Round)
         }
-        if (scr.canScrollBackward) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-            Text("‹", color = Color.White, fontSize = 34.sp, modifier = Modifier.padding(start = 4.dp))
+        if (scr.canScrollBackward) Canvas(Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(16.dp, 30.dp)) {
+            val w = size.width; val h = size.height
+            drawLine(Color.White, Offset(w * 0.8f, h * 0.18f), Offset(w * 0.2f, h * 0.5f), 5f, StrokeCap.Round)
+            drawLine(Color.White, Offset(w * 0.2f, h * 0.5f), Offset(w * 0.8f, h * 0.82f), 5f, StrokeCap.Round)
         }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -1141,6 +1200,7 @@ class MainActivity : ComponentActivity() {
                         .background(if (on) Color.White else Color(0xFF444444)),
                 )
             }
+        }
         }
     }
 
@@ -2391,7 +2451,7 @@ class MainActivity : ComponentActivity() {
                                 else -> ghost(fk, flyFrom.x, flyFrom.y, 1f - f, 1f - f)
                             }
                         }
-                        drawParticles(c, pFill, parts, partAt.x, partAt.y, partA.t(760f), d, fgC)
+                        drawParticles(c, pFill, parts, partAt.x, partAt.y, partA.t(520f), d, fgC)
                     }
                 }
             }
@@ -2928,10 +2988,10 @@ private suspend fun runTicker(set: (Long) -> Unit) {
 
 private fun makeParticles(): List<FloatArray> {
     val r = java.util.Random()
-    return List(34) {
+    return List(16) {
         val a = r.nextFloat() * 6.2832f
-        val sp = 40f + r.nextFloat() * 120f
-        floatArrayOf(kotlin.math.cos(a) * sp, kotlin.math.sin(a) * sp - 24f, 1.5f + r.nextFloat() * 3.4f)
+        val sp = 14f + r.nextFloat() * 40f
+        floatArrayOf(kotlin.math.cos(a) * sp, kotlin.math.sin(a) * sp - 8f, 1.1f + r.nextFloat() * 1.9f)
     }
 }
 
@@ -2941,7 +3001,7 @@ private fun drawParticles(c: android.graphics.Canvas, p: android.graphics.Paint,
     p.style = android.graphics.Paint.Style.FILL
     for (q in parts) {
         val x = ox + q[0] * d * t
-        val y = oy + q[1] * d * t + 120f * d * t * t
+        val y = oy + q[1] * d * t + 34f * d * t * t
         p.color = androidx.core.graphics.ColorUtils.setAlphaComponent(color, (255 * al * al).toInt().coerceIn(0, 255))
         c.drawCircle(x, y, q[2] * d * (1f - 0.6f * t), p)
     }
