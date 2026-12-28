@@ -669,6 +669,7 @@ class MainActivity : ComponentActivity() {
             } else onChange(l.joinToString(","))
         }
         val itemMap = remember(csv, openF) { slots.associateWith { Pie.items(it).firstOrNull() } }
+        val rootItems = remember(csv) { rootSlots.associateWith { Pie.items(it).firstOrNull() } }
         val palKeys = remember { listOf("fld:Ordner") + QuickActions.tiles.map { it.key } }
         val palIcons = remember {
             palKeys.map { k ->
@@ -729,6 +730,16 @@ class MainActivity : ComponentActivity() {
                 val r1 = rad * 0.4f
                 val sx = if (fromRight) -1f else 1f
                 val padL = (wPx - (cols * (cell + cg) - cg)) / 2f
+                // Ordner offen: der Hauptring schrumpft nach innen, der Ordner bildet den nächsten Ring außen
+                val sub = inFolder
+                val rootN = rootSlots.size.coerceAtLeast(1)
+                val mk = 0.62f
+                val rMainOut = rad * mk
+                val rMainIn = r1 * mk
+                val eIn = if (sub) rMainOut + 7f * d else r1
+                val fMidDeg = if (sub) -90f + (openF + 0.5f) * 180f / rootN else 0f
+                fun stepOf(n: Int): Float = if (sub) minOf(24f, 170f / n.coerceAtLeast(1)) else 180f / n.coerceAtLeast(1)
+                fun startOf(n: Int): Float = if (!sub) -90f else (fMidDeg - stepOf(n) * n / 2f).coerceIn(-88f, 88f - stepOf(n) * n)
 
                 fun palHit(p: Offset): Int {
                     if (p.y < palTop || p.x < padL) return -1
@@ -743,9 +754,10 @@ class MainActivity : ComponentActivity() {
                     val lx = (p.x - cx) * sx
                     val ly = p.y - cy
                     val dist = hypot(lx, ly)
-                    if (lx <= 0f || dist < r1 * 0.8f || dist > rad + 14f * d) return -1
+                    if (lx <= 0f || dist < (if (sub) eIn else r1 * 0.8f) || dist > rad + 14f * d) return -1
                     val phi = Math.toDegrees(atan2(ly, lx).toDouble()).toFloat()
-                    return (((phi + 90f) / 180f) * n).toInt().coerceIn(0, n - 1)
+                    val idx = Math.floor(((phi - startOf(n)) / stepOf(n)).toDouble()).toInt()
+                    return if (sub) (if (idx in 0 until n) idx else -1) else idx.coerceIn(0, n - 1)
                 }
                 fun insertAt(p: Offset, restSize: Int): Int {
                     val dk0 = dragKey
@@ -753,8 +765,10 @@ class MainActivity : ComponentActivity() {
                     val lx = (p.x - cx) * sx
                     val ly = p.y - cy
                     if (p.y > ringH + 6f * d || lx <= -10f * d || hypot(lx, ly) > rad + 60f * d) return -1
+                    if (sub && hypot(lx, ly) < eIn - 12f * d) return -1
                     val phi = Math.toDegrees(atan2(ly, lx.coerceAtLeast(0.01f)).toDouble()).toFloat()
-                    return (((phi.coerceIn(-90f, 90f) + 90f) / 180f) * (restSize + 1)).toInt().coerceIn(0, restSize)
+                    val nn = restSize + 1
+                    return Math.floor(((phi.coerceIn(-90f, 90f) - startOf(nn)) / stepOf(nn)).toDouble()).toInt().coerceIn(0, restSize)
                 }
                 fun palItem(i: Int): String = palKeys[i]
                 fun resetDrag() { dragKey = null; dragFrom = -1; insIdx = -1; dropF = -1 }
@@ -797,8 +811,13 @@ class MainActivity : ComponentActivity() {
                                 tryAwaitRelease()
                                 pressPal = -1
                             }) { off ->
-                                if (inFolder && ((off.y < 30f * d && (if (fromRight) off.x < wPx * 0.55f else off.x > wPx * 0.45f)) || (off.y <= ringH && hypot(off.x - cx, off.y - cy) < r1 * 0.85f))) {
+                                if (inFolder && ((off.y < 30f * d && (if (fromRight) off.x < wPx * 0.55f else off.x > wPx * 0.45f)) || (off.y <= ringH && hypot(off.x - cx, off.y - cy) < rMainIn * 0.85f))) {
                                     openF = -1; selected = -1; palSel = -1; modeA.go(); epoch++
+                                } else if (inFolder && off.y <= ringH && (off.x - cx) * sx > 0f && hypot(off.x - cx, off.y - cy) < eIn - 2f * d) {
+                                    val phi = Math.toDegrees(atan2(off.y - cy, (off.x - cx) * sx).toDouble()).toFloat()
+                                    val mi = (((phi + 90f) / 180f) * rootN).toInt().coerceIn(0, rootN - 1)
+                                    openF = if (mi != openF && Pie.isFolder(rootSlots[mi])) mi else -1
+                                    selected = -1; palSel = -1; modeA.go(); epoch++
                                 } else if (off.y <= ringH + 6f * d) {
                                     val i = slotHit(off, slots.size)
                                     if (!inFolder && i >= 0 && Pie.isFolder(slots[i])) {
@@ -863,8 +882,8 @@ class MainActivity : ComponentActivity() {
                                             l.add(at, key)
                                             popId = "$key#${l.take(at).count { it == key }}"
                                             val n2 = l.size
-                                            val rA = Math.toRadians((-90f + (at + 0.5f) * 180f / n2).toDouble())
-                                            val rm2 = (rad + r1) / 2f
+                                            val rA = Math.toRadians((startOf(n2) + (at + 0.5f) * stepOf(n2)).toDouble())
+                                            val rm2 = (rad + eIn) / 2f
                                             flyKey = key
                                             flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
                                             flyTo = Offset(cx + sx * rm2 * Math.cos(rA).toFloat(), cy + rm2 * Math.sin(rA).toFloat())
@@ -900,12 +919,36 @@ class MainActivity : ComponentActivity() {
                         val c = cv.nativeCanvas
                         val n = display.size.coerceAtLeast(1)
                         val gap = 1.6f
-                        val half = (90f / n - gap).coerceAtLeast(2f)
+                        val half = (stepOf(n) / 2f - gap).coerceAtLeast(2f)
                         val cornerR = (st.pieCorner.coerceIn(2, 20) * 0.8f) * d
                         // dezenter Halbkreis als Hintergrund
                         pFill.style = android.graphics.Paint.Style.FILL
                         pFill.color = android.graphics.Color.argb(16, 255, 255, 255)
                         c.drawCircle(cx, cy, rad + 8f * d, pFill)
+                        if (sub) {
+                            val ms = 0.55f + 0.45f * springEase(modeA.t(460f))
+                            c.save()
+                            c.scale(ms, ms, cx, cy)
+                            rootSlots.forEachIndexed { i, rk ->
+                                val mm = -90f + (i + 0.5f) * 180f / rootN
+                                val hh = (90f / rootN - 1.6f).coerceAtLeast(2f)
+                                Pie.sectorPath(apath, cx, cy, sx, rMainIn, rMainOut, mm - hh, mm + hh, cornerR * mk)
+                                pFill.style = android.graphics.Paint.Style.FILL
+                                pFill.color = if (i == openF) pal[0] else pal[1]
+                                c.drawPath(apath, pFill)
+                                val ic = rootItems[rk]?.icon
+                                if (ic != null) {
+                                    val rm = (rMainIn + rMainOut) / 2f
+                                    val rr2 = Math.toRadians(mm.toDouble())
+                                    val ix = cx + sx * rm * Math.cos(rr2).toFloat()
+                                    val iy = cy + rm * Math.sin(rr2).toFloat()
+                                    val z = 15f * d
+                                    pIcon.colorFilter = if (rootItems[rk]?.tint != false) android.graphics.PorterDuffColorFilter(if (i == openF) pal[3] else pal[4], android.graphics.PorterDuff.Mode.SRC_IN) else null
+                                    c.drawBitmap(ic, null, android.graphics.RectF(ix - z / 2, iy - z / 2, ix + z / 2, iy + z / 2), pIcon)
+                                }
+                            }
+                            c.restore()
+                        }
                         val counts = HashMap<String, Int>()
                         val newLast = HashMap<String, Float>()
                         display.forEachIndexed { j, key ->
@@ -913,17 +956,17 @@ class MainActivity : ComponentActivity() {
                             val occ = counts.getOrDefault(base, 0)
                             counts[base] = occ + 1
                             val id = "$base#$occ"
-                            val curMid = -90f + (j + 0.5f) * 180f / n
+                            val curMid = startOf(n) + (j + 0.5f) * stepOf(n)
                             val pm = prevMids[id] ?: curMid
                             val mid = pm + (curMid - pm) * springEase(moveA.t(520f))
                             newLast[id] = mid
                             val popS = (if (id == popId) 0.35f + 0.65f * springEase(popA.t(460f)) else 1f) * (0.55f + 0.45f * springEase(modeA.t(460f)))
-                            val rmid = (rad + r1) / 2f
+                            val rmid = (rad + eIn) / 2f
                             val pvx = cx + sx * rmid * Math.cos(Math.toRadians(mid.toDouble())).toFloat()
                             val pvy = cy + rmid * Math.sin(Math.toRadians(mid.toDouble())).toFloat()
                             c.save()
                             if (popS != 1f) c.scale(popS, popS, pvx, pvy)
-                            Pie.sectorPath(apath, cx, cy, sx, r1, rad, mid - half, mid + half, cornerR)
+                            Pie.sectorPath(apath, cx, cy, sx, eIn, rad, mid - half, mid + half, cornerR)
                             if (key == null) {
                                 pLine.strokeWidth = 1.6f * d
                                 pLine.color = android.graphics.Color.argb(170, 255, 255, 255)
@@ -939,7 +982,7 @@ class MainActivity : ComponentActivity() {
                                 c.drawPath(apath, pLine)
                                 val ic = itemMap[key]?.icon
                                 if (ic != null) {
-                                    val rm = (rad + r1) / 2f
+                                    val rm = (rad + eIn) / 2f
                                     val rr2 = Math.toRadians(mid.toDouble())
                                     val ix = cx + sx * rm * Math.cos(rr2).toFloat()
                                     val iy = cy + rm * Math.sin(rr2).toFloat()
@@ -953,14 +996,15 @@ class MainActivity : ComponentActivity() {
                         lastMids.clear(); lastMids.putAll(newLast)
                         // Mitte: Zähler
                         pFill.color = android.graphics.Color.argb(150, 0, 0, 0)
-                        c.drawCircle(cx, cy, r1 * 0.78f, pFill)
+                        val rC = if (sub) rMainIn else r1
+                        c.drawCircle(cx, cy, rC * 0.78f, pFill)
                         pText.textAlign = android.graphics.Paint.Align.CENTER
                         pText.textSize = 13f * d
                         pText.color = android.graphics.Color.WHITE
                         if (inFolder) {
                             pText.textSize = 24f * d
-                            c.drawText("‹", cx + sx * r1 * 0.38f, cy + 8f * d, pText)
-                        } else c.drawText("${slots.size}/$maxSlots", cx + sx * r1 * 0.38f, cy + 4f * d, pText)
+                            c.drawText("‹", cx + sx * rC * 0.38f, cy + 8f * d, pText)
+                        } else c.drawText("${slots.size}/$maxSlots", cx + sx * rC * 0.38f, cy + 4f * d, pText)
                         // Kopfzeile
                         val dk = dragKey
                         val head = when {
@@ -2186,8 +2230,9 @@ class MainActivity : ComponentActivity() {
                 val rest = if (dragFrom in sel.indices) sel.filterIndexed { i, _ -> i != dragFrom } else sel
                 val canInsert = dragKey != null && insIdx >= 0 && (dragFrom >= 0 || sel.size < maxN)
                 val display: List<String?> = if (canInsert) rest.toMutableList<String?>().also { it.add(insIdx.coerceIn(0, rest.size), null) } else rest
-                val lay = quickLayout(display, wPx, d)
-                val boardH = maxOf(lay.total, quickLayout(sel.map<String, String?> { it } + listOf<String?>(null), wPx, d).total)
+                val phHal = dragKey?.startsWith("hal:") == true
+                val lay = quickLayout(display, wPx, d, phHal)
+                val boardH = maxOf(lay.total, quickLayout(sel.map<String, String?> { it } + listOf<String?>(null), wPx, d, phHal).total)
                 val cell = 50f * d
                 val cg = 8f * d
                 val cols = ((wPx + cg) / (cell + cg)).toInt().coerceAtLeast(3)
@@ -2363,6 +2408,24 @@ class MainActivity : ComponentActivity() {
                                 val isSel = dragKey == null && j == selIdx
                                 pFill.color = if (isSel) fgC else bgC
                                 c.drawRoundRect(rf, 14f * d, 14f * d, pFill)
+                                if (key.startsWith("hal:")) {
+                                    // Regler: Spur mit gefülltem Anteil, Symbol links, Name daneben
+                                    pFill.color = if (isSel) android.graphics.Color.argb(70, 0, 0, 0) else fgC
+                                    c.drawRoundRect(android.graphics.RectF(rf.left, rf.top, rf.left + rf.width() * 0.58f, rf.bottom), 14f * d, 14f * d, pFill)
+                                    val (hb, ht) = iconFor(key)
+                                    val hz = 22f * d
+                                    val hx = rf.left + 24f * d
+                                    pIcon.colorFilter = if (ht) android.graphics.PorterDuffColorFilter(android.graphics.Color.BLACK, android.graphics.PorterDuff.Mode.SRC_IN) else null
+                                    c.drawBitmap(hb, null, android.graphics.RectF(hx - hz / 2, rf.centerY() - hz / 2, hx + hz / 2, rf.centerY() + hz / 2), pIcon)
+                                    pText.textAlign = android.graphics.Paint.Align.LEFT
+                                    pText.textSize = 10f * d
+                                    pText.color = android.graphics.Color.BLACK
+                                    var hn = nameOf(key)
+                                    while (hn.length > 2 && pText.measureText(hn) > rf.width() * 0.58f - 48f * d) hn = hn.dropLast(2) + "…"
+                                    c.drawText(hn, hx + 18f * d, rf.centerY() + 4f * d, pText)
+                                    c.restore()
+                                    return@forEachIndexed
+                                }
                                 val (bmp, tint) = iconFor(key)
                                 val z = (if (tint) 20f else 26f) * d
                                 val cxm = rf.centerX()
@@ -2428,6 +2491,24 @@ class MainActivity : ComponentActivity() {
                         // Gezogene Kachel
                         fun ghost(gk: String, gx: Float, gy: Float, scl: Float, al: Float) {
                             pFill.style = android.graphics.Paint.Style.FILL
+                            if (gk.startsWith("hal:")) {
+                                val gw = 170f * d * scl
+                                val gh = 42f * d * scl
+                                pFill.color = android.graphics.Color.argb((70 * al).toInt(), 0, 0, 0)
+                                c.drawRoundRect(android.graphics.RectF(gx - gw / 2, gy - gh / 2 + 5f * d, gx + gw / 2, gy + gh / 2 + 5f * d), 14f * d * scl, 14f * d * scl, pFill)
+                                pFill.color = androidx.core.graphics.ColorUtils.setAlphaComponent(bgC, (255 * al).toInt().coerceIn(0, 255))
+                                c.drawRoundRect(android.graphics.RectF(gx - gw / 2, gy - gh / 2, gx + gw / 2, gy + gh / 2), 14f * d * scl, 14f * d * scl, pFill)
+                                pFill.color = androidx.core.graphics.ColorUtils.setAlphaComponent(fgC, (255 * al).toInt().coerceIn(0, 255))
+                                c.drawRoundRect(android.graphics.RectF(gx - gw / 2, gy - gh / 2, gx - gw / 2 + gw * 0.58f, gy + gh / 2), 14f * d * scl, 14f * d * scl, pFill)
+                                val (hb, ht) = iconFor(gk)
+                                val hz = 22f * d * scl
+                                val hx = gx - gw / 2 + 24f * d * scl
+                                pIcon.colorFilter = if (ht) android.graphics.PorterDuffColorFilter(android.graphics.Color.BLACK, android.graphics.PorterDuff.Mode.SRC_IN) else null
+                                pIcon.alpha = (255 * al).toInt().coerceIn(0, 255)
+                                c.drawBitmap(hb, null, android.graphics.RectF(hx - hz / 2, gy - hz / 2, hx + hz / 2, gy + hz / 2), pIcon)
+                                pIcon.alpha = 255
+                                return
+                            }
                             pFill.color = android.graphics.Color.argb((70 * al).toInt(), 0, 0, 0)
                             c.drawCircle(gx, gy + 5f * d * scl, 31f * d * scl, pFill)
                             pFill.color = androidx.core.graphics.ColorUtils.setAlphaComponent(fgC, (255 * al).toInt().coerceIn(0, 255))
@@ -3010,7 +3091,8 @@ private fun drawParticles(c: android.graphics.Canvas, p: android.graphics.Paint,
 /** Seiten und Kachel-Positionen des Schnellmenüs: je Seite zwei Reihen mit vier Kacheln, Regler füllen eine Reihe. */
 private class QLay(val rects: List<android.graphics.RectF>, val cards: List<android.graphics.RectF>, val total: Float)
 
-private fun quickLayout(keys: List<String?>, w: Float, d: Float): QLay {
+private fun quickLayout(keys: List<String?>, w: Float, d: Float, phHal: Boolean = false): QLay {
+    fun isHal(k: String?) = if (k == null) phHal else k.startsWith("hal:")
     val pad = 10f * d
     val cellH = 46f * d
     val gx = 8f * d
@@ -3022,7 +3104,7 @@ private fun quickLayout(keys: List<String?>, w: Float, d: Float): QLay {
     val rows = ArrayList<List<Int>>()
     var cur = ArrayList<Int>()
     keys.forEachIndexed { i, k ->
-        if (k != null && k.startsWith("hal:")) {
+        if (isHal(k)) {
             if (cur.isNotEmpty()) { rows += cur; cur = ArrayList() }
             rows += listOf(i)
         } else {
@@ -3041,7 +3123,7 @@ private fun quickLayout(keys: List<String?>, w: Float, d: Float): QLay {
         cards.add(android.graphics.RectF(0f, y, w, y + ch))
         pg.forEachIndexed { r, row ->
             val ty = y + head + r * (cellH + gy)
-            if (row.size == 1 && keys[row[0]]?.startsWith("hal:") == true) {
+            if (row.size == 1 && isHal(keys[row[0]])) {
                 rects[row[0]].set(pad, ty, w - pad, ty + cellH)
             } else {
                 row.forEachIndexed { c, idx ->

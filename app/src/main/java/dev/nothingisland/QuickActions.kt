@@ -1159,6 +1159,34 @@ object QuickActions {
                 c.drawPath(poly(10f, 36f, 28f, 36f, 48f, 18f, 48f, 78f, 28f, 60f, 10f, 60f), fill)
                 arcs(48f, 48f, -50f, 100f, 18f, 32f)
             }
+            "speaker_off" -> {
+                c.drawPath(poly(6f, 36f, 24f, 36f, 44f, 18f, 44f, 78f, 24f, 60f, 6f, 60f), fill)
+                c.drawLine(58f, 36f, 86f, 64f, line)
+                c.drawLine(86f, 36f, 58f, 64f, line)
+            }
+            "bell_off" -> {
+                val p0 = Path().apply {
+                    moveTo(22f, 68f); lineTo(22f, 46f)
+                    cubicTo(22f, 28f, 34f, 16f, 48f, 16f); cubicTo(62f, 16f, 74f, 28f, 74f, 46f)
+                    lineTo(74f, 68f); lineTo(84f, 78f); lineTo(12f, 78f); close()
+                }
+                c.drawPath(p0, fill)
+                c.drawCircle(48f, 87f, 7f, fill)
+                val cut = Paint(clear).apply { style = Paint.Style.STROKE; strokeWidth = 18f; strokeCap = Paint.Cap.ROUND }
+                c.drawLine(12f, 12f, 86f, 86f, cut)
+                c.drawLine(12f, 12f, 86f, 86f, line)
+            }
+            "sun_auto" -> {
+                c.drawCircle(38f, 38f, 11f, fill)
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0)
+                    val x = Math.cos(a).toFloat(); val y = Math.sin(a).toFloat()
+                    c.drawLine(38f + x * 20f, 38f + y * 20f, 38f + x * 29f, 38f + y * 29f, line)
+                }
+                c.drawLine(56f, 90f, 69f, 56f, line)
+                c.drawLine(69f, 56f, 82f, 90f, line)
+                c.drawLine(61f, 80f, 77f, 80f, line)
+            }
             "sun" -> {
                 c.drawCircle(48f, 48f, 15f, fill)
                 for (i in 0 until 8) {

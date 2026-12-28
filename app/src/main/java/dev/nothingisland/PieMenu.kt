@@ -78,12 +78,24 @@ internal object Pie {
         } else PieItem(key, t.name, QuickActions.icon(t.icon).asAndroidBitmap(), true)
     }
 
-    fun sliderIcon(kind: Int): Bitmap? = when (kind) {
-        1 -> QuickActions.icon("speaker")
-        2 -> QuickActions.icon("bell")
-        3 -> QuickActions.icon("sun")
-        else -> null
-    }?.asAndroidBitmap()
+    /** alt: stumm (Medien, Klingelton) bzw. automatische Helligkeit. */
+    fun sliderIcon(kind: Int, alt: Boolean = false): Bitmap? {
+        val n = when (kind) {
+            1 -> if (alt) "speaker_off" else "speaker"
+            2 -> if (alt) "bell_off" else "bell"
+            3 -> if (alt) "sun_auto" else "sun"
+            else -> return null
+        }
+        return QuickActions.icon(n).asAndroidBitmap()
+    }
+
+    fun sliderAlt(ctx: Context, kind: Int): Boolean = runCatching {
+        when (kind) {
+            3 -> Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            1, 2 -> (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).isStreamMute(streamOf(kind))
+            else -> false
+        }
+    }.getOrDefault(false)
 
     fun canBrightness(ctx: Context) = Settings.System.canWrite(ctx)
 
@@ -350,8 +362,10 @@ internal class PieView(
     private val dateText = SimpleDateFormat("EE., d.", Locale.GERMAN).format(Date())
     private val topOk = topKind in 1..3 && (topKind != 3 || Pie.canBrightness(ctx))
     private val botOk = bottomKind in 1..3 && (bottomKind != 3 || Pie.canBrightness(ctx))
-    private val topIcon = Pie.sliderIcon(topKind)
-    private val botIcon = Pie.sliderIcon(bottomKind)
+    private val topAlt = Pie.sliderAlt(ctx, topKind)
+    private val botAlt = Pie.sliderAlt(ctx, bottomKind)
+    private val hotT = Spr()
+    private val hotB = Spr()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tile = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -418,6 +432,8 @@ internal class PieView(
             }
             fo.step(dt, 340f, 26f)
             sg.step(dt, 380f, 30f)
+            hotT.step(dt, 720f, 36f)
+            hotB.step(dt, 720f, 36f)
             subOs.forEach { it.step(dt, 420f, 24f) }
             subHov.forEach { it.step(dt, 760f, 42f) }
             open.step(dt, 380f, 24f)
@@ -429,7 +445,7 @@ internal class PieView(
             lab.step(dt, 520f, 28f)
             invalidate()
             if (closing && open.x < 0.02f && os.all { it.x < 0.03f } && !closedSent) { closedSent = true; running = false; onClosed(); return }
-            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled() && hi.settled() && hiA.settled() && fo.settled() && sg.settled() && subOs.all { it.settled() } && subHov.all { it.settled() } && dwellIdx < 0
+            val done = open.settled() && os.all { it.settled() } && sl.settled() && hov.all { it.settled() } && lab.settled() && hi.settled() && hiA.settled() && fo.settled() && sg.settled() && hotT.settled() && hotB.settled() && subOs.all { it.settled() } && subHov.all { it.settled() } && dwellIdx < 0
             if (done) running = false else postOnAnimation(this)
         }
     }
@@ -575,6 +591,7 @@ internal class PieView(
             dwellT = SystemClock.uptimeMillis()
             if (sel >= 0) { labelText = items[sel].name + (if (items[sel].sub.isNotEmpty()) " ›" else ""); lab.t = 1f }
             else if (slActive == 0) lab.t = 0f
+            if (slActive == 0) { iconHot = 0; hotT.t = 0f; hotB.t = 0f }
             if (changed && (sel >= 0 || slActive > 0) && haptic) QuickActions.haptic(ctx, 1)
         }
         if (slActive > 0) {
@@ -587,12 +604,15 @@ internal class PieView(
             val onIcon = (kind == 1 || kind == 2 || kind == 3) && hypot(x - icx, y - icy) < 24f * d * sc
             if (onIcon) {
                 if (iconHot != slActive) { iconHot = slActive; if (haptic) QuickActions.haptic(ctx, 1) }
+                hotT.t = if (iconHot == 1) 1f else 0f
+                hotB.t = if (iconHot == 2) 1f else 0f
                 labelText = Pie.toggleLabel(ctx, kind)
                 lab.t = 1f
                 kick()
                 return
             }
             iconHot = 0
+            hotT.t = 0f; hotB.t = 0f
             val full = if (slActive == 1) topFull - 6f else slStart - 6f
             val ang = if (slActive == 1) (-6f - phi.coerceIn(-topFull, -6f)) else (slStart - phi.coerceIn(6f, slStart))
             val v = ((ang - minOffDeg) / (full - minOffDeg)).coerceIn(0f, 1f)
@@ -613,6 +633,7 @@ internal class PieView(
         val hot = iconHot
         val hotKind = if (hot == 1) topKind else bottomKind
         iconHot = 0
+        hotT.t = 0f; hotB.t = 0f
         if (commit && hot > 0 && slActive == hot) Pie.toggleSlider(ctx, hotKind)
         val pick = when {
             !commit -> null
@@ -788,8 +809,8 @@ internal class PieView(
         if (sa > 0.004f) {
             c.save()
             c.scale(0.88f + 0.12f * sl.x, 0.88f + 0.12f * sl.x, ax, ay)
-            if (topOk) slider(c, true, valTop, topIcon, sa * oa * (1f - fm))
-            if (botOk) slider(c, false, valBot, botIcon, sa * oa * (1f - fm))
+            if (topOk) slider(c, true, valTop, Pie.sliderIcon(topKind, topAlt || (topKind in 1..2 && valTop <= 0.004f)), sa * oa * (1f - fm))
+            if (botOk) slider(c, false, valBot, Pie.sliderIcon(bottomKind, botAlt || (bottomKind in 1..2 && valBot <= 0.004f)), sa * oa * (1f - fm))
             c.restore()
         }
         c.restore()
@@ -866,10 +887,20 @@ internal class PieView(
         )
         val ia = Math.toRadians(zeroA.toDouble())
         ic?.let { bmp ->
-            val z = 17f * d * sc
+            val hv = (if (top) hotT else hotB).x.coerceIn(0f, 1f)
+            val z = 17f * d * sc * (1f + 0.35f * hv)
             val kx = ax + sx * mid * cos(ia).toFloat()
             val ky = ay + mid * sin(ia).toFloat()
-            icon.colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
+            if (hv > 0.01f) {
+                fill.style = Paint.Style.FILL
+                fill.color = Color.argb((hv * a * 255).toInt(), 255, 255, 255)
+                c.drawCircle(kx, ky, (sw / 2f + 3f * d * sc) * hv, fill)
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeWidth = 2f * d
+                stroke.color = Color.argb((hv * a * 255).toInt(), Color.red(Pie.NOTHING_RED), Color.green(Pie.NOTHING_RED), Color.blue(Pie.NOTHING_RED))
+                c.drawCircle(kx, ky, (sw / 2f + 6f * d * sc) * hv, stroke)
+            }
+            icon.colorFilter = PorterDuffColorFilter(Pie.blend(Color.WHITE, Color.BLACK, hv), PorterDuff.Mode.SRC_IN)
             icon.alpha = (a * 255).toInt()
             c.drawBitmap(bmp, null, RectF(kx - z / 2, ky - z / 2, kx + z / 2, ky + z / 2), icon)
         }
@@ -925,8 +956,18 @@ internal class PieView(
         val kx = ax + sx * mid * cos(ia).toFloat()
         val ky = ay + mid * sin(ia).toFloat()
         ic?.let { bmp ->
-            val z = 17f * d * sc
-            icon.colorFilter = PorterDuffColorFilter(if (v > 0.004f) Pie.readable(sc5) else pal[4], PorterDuff.Mode.SRC_IN)
+            val hv = (if (top) hotT else hotB).x.coerceIn(0f, 1f)
+            val z = 17f * d * sc * (1f + 0.35f * hv)
+            if (hv > 0.01f) {
+                fill.style = Paint.Style.FILL
+                fill.color = Color.argb((hv * a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
+                c.drawCircle(kx, ky, (sw / 2f + 3f * d * sc) * hv, fill)
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeWidth = 2f * d
+                stroke.color = Color.argb((hv * a * 255).toInt(), Color.red(pal[0]), Color.green(pal[0]), Color.blue(pal[0]))
+                c.drawCircle(kx, ky, (sw / 2f + 6.5f * d * sc) * hv, stroke)
+            }
+            icon.colorFilter = PorterDuffColorFilter(Pie.blend(if (v > 0.004f) Pie.readable(sc5) else pal[4], pal[3], hv), PorterDuff.Mode.SRC_IN)
             icon.alpha = (a * 255).toInt()
             c.drawBitmap(bmp, null, RectF(kx - z / 2, ky - z / 2, kx + z / 2, ky + z / 2), icon)
         }
