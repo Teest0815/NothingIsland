@@ -675,14 +675,23 @@ class MainActivity : ComponentActivity() {
         var insIdx by remember { mutableIntStateOf(-1) }
         val scope = rememberCoroutineScope()
         var pressPal by remember { mutableIntStateOf(-1) }
-        val pop = remember { Animatable(1f) }
+        val popA = remember { Anim() }
         var popId by remember { mutableStateOf<String?>(null) }
-        val lift = remember { Animatable(1f) }
-        val fly = remember { Animatable(1f) }
+        val liftA = remember { Anim() }
+        val flyA = remember { Anim() }
+        val moveA = remember { Anim() }
+        val partA = remember { Anim() }
+        val flyDur = remember { floatArrayOf(260f) }
+        val flyMode = remember { intArrayOf(0) }
+        val sigHold = remember { arrayOf("") }
+        var epoch by remember { mutableIntStateOf(0) }
+        var tick by remember { mutableStateOf(0L) }
+        var parts by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
+        var partAt by remember { mutableStateOf(Offset.Zero) }
+        var dragOrigin by remember { mutableStateOf(Offset.Zero) }
         var flyKey by remember { mutableStateOf<String?>(null) }
         var flyFrom by remember { mutableStateOf(Offset.Zero) }
         var flyTo by remember { mutableStateOf<Offset?>(null) }
-        val prog = remember { Animatable(1f) }
         val lastMids = remember { HashMap<String, Float>() }
         val prevMids = remember { HashMap<String, Float>() }
         val selIdx = if (selected in slots.indices) selected else -1
@@ -741,11 +750,9 @@ class MainActivity : ComponentActivity() {
                 val canInsert = dragKey != null && insIdx >= 0 && (dragFrom >= 0 || slots.size < maxSlots)
                 val display: List<String?> = if (canInsert) rest.toMutableList<String?>().also { it.add(insIdx.coerceIn(0, rest.size), null) } else rest
                 val sig = display.joinToString("|") { it ?: "∅" }
-                LaunchedEffect(sig) {
-                    prevMids.clear(); prevMids.putAll(lastMids)
-                    prog.snapTo(0f)
-                    prog.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 520f))
-                }
+                if (sigHold[0] != sig) { prevMids.clear(); prevMids.putAll(lastMids); sigHold[0] = sig; moveA.go() }
+                LaunchedEffect(sig) { runTicker { tick = it } }
+                LaunchedEffect(epoch) { runTicker { tick = it } }
                 LaunchedEffect(insIdx) {
                     if (insIdx >= 0 && dragKey != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
@@ -780,7 +787,7 @@ class MainActivity : ComponentActivity() {
                                         if (i >= 0) { dragKey = slots[i]; dragFrom = i }
                                     } else {
                                         val p = palHit(off)
-                                        if (p >= 0) { dragKey = palItem(p); dragFrom = -1 }
+                                        if (p >= 0) { dragKey = palItem(p); dragFrom = -1; dragOrigin = Offset(padL + (p % cols) * (cell + cg) + cell / 2f, palTop + (p / cols) * (cell + cg) + cell / 2f) }
                                     }
                                     if (dragKey != null) {
                                         selected = -1; palSel = -1
@@ -788,7 +795,7 @@ class MainActivity : ComponentActivity() {
                                         val restSize = if (dragFrom >= 0) slots.size - 1 else slots.size
                                         insIdx = insertAt(off, restSize)
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        scope.launch { lift.snapTo(0f); lift.animateTo(1f, spring(0.5f, 520f)) }
+                                        liftA.go(); epoch++
                                     }
                                 },
                                 onDrag = { change, amount ->
@@ -814,8 +821,7 @@ class MainActivity : ComponentActivity() {
                                             flyKey = key
                                             flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
                                             flyTo = Offset(cx + sx * rm2 * Math.cos(rA).toFloat(), cy + rm2 * Math.sin(rA).toFloat())
-                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
-                                            scope.launch { pop.snapTo(0f); pop.animateTo(1f, spring(0.42f, 420f)) }
+                                            flyMode[0] = 0; flyDur[0] = 260f; flyA.go(); popA.go(); epoch++
                                             set(l)
                                             selected = if (Pie.isFolder(key)) at else -1
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -823,10 +829,16 @@ class MainActivity : ComponentActivity() {
                                             flyKey = key
                                             flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
                                             flyTo = null
-                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+                                            flyMode[0] = 1; flyDur[0] = 170f; flyA.go()
+                                            parts = makeParticles(); partAt = flyFrom; partA.go(); epoch++
                                             set(restList)
                                             selected = -1
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        } else {
+                                            flyKey = key
+                                            flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
+                                            flyTo = dragOrigin
+                                            flyMode[0] = 2; flyDur[0] = 340f; flyA.go(); epoch++
                                         }
                                     }
                                     resetDrag()
@@ -836,6 +848,7 @@ class MainActivity : ComponentActivity() {
                         },
                 ) {
                     drawIntoCanvas { cv ->
+                        if (tick < 0L) return@drawIntoCanvas
                         val c = cv.nativeCanvas
                         val n = display.size.coerceAtLeast(1)
                         val gap = 1.6f
@@ -854,9 +867,9 @@ class MainActivity : ComponentActivity() {
                             val id = "$base#$occ"
                             val curMid = -90f + (j + 0.5f) * 180f / n
                             val pm = prevMids[id] ?: curMid
-                            val mid = pm + (curMid - pm) * prog.value
+                            val mid = pm + (curMid - pm) * springEase(moveA.t(520f))
                             newLast[id] = mid
-                            val popS = if (id == popId) 0.35f + 0.65f * pop.value else 1f
+                            val popS = if (id == popId) 0.35f + 0.65f * springEase(popA.t(460f)) else 1f
                             val rmid = (rad + r1) / 2f
                             val pvx = cx + sx * rmid * Math.cos(Math.toRadians(mid.toDouble())).toFloat()
                             val pvy = cy + rmid * Math.sin(Math.toRadians(mid.toDouble())).toFloat()
@@ -966,14 +979,19 @@ class MainActivity : ComponentActivity() {
                                 pIcon.alpha = 255
                             }
                         }
-                        if (dk != null) ghost(dk, dragPos.x, dragPos.y - 46f * d, 0.7f + 0.3f * lift.value, 1f)
+                        if (dk != null) ghost(dk, dragPos.x, dragPos.y - 46f * d, 0.7f + 0.3f * springEase(liftA.t(320f)), 1f)
                         val fk = flyKey
-                        if (fk != null && fly.value < 1f) {
-                            val f = fly.value
+                        val ft = flyA.t(flyDur[0])
+                        if (fk != null && ft < 1f) {
+                            val f = easeOut(ft)
                             val to = flyTo
-                            if (to != null) ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.45f * f, 1f - f * f)
-                            else ghost(fk, flyFrom.x, flyFrom.y, 1f - 0.7f * f, 1f - f)
+                            when {
+                                flyMode[0] == 0 && to != null -> ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.45f * f, 1f - f * f)
+                                flyMode[0] == 2 && to != null -> ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.3f * f, 1f - f * f * f)
+                                else -> ghost(fk, flyFrom.x, flyFrom.y, 1f - f, 1f - f)
+                            }
                         }
+                        drawParticles(c, pFill, parts, partAt.x, partAt.y, partA.t(760f), d, pal[0])
                     }
                 }
             }
@@ -1108,23 +1126,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (scr.canScrollForward) Box(
-            Modifier.align(Alignment.CenterEnd).width(44.dp).fillMaxHeight()
-                .background(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black))),
-            contentAlignment = Alignment.CenterEnd,
-        ) { Text("›", color = Color.White, fontSize = 26.sp, modifier = Modifier.padding(end = 6.dp)) }
-        if (scr.canScrollBackward) Box(
-            Modifier.align(Alignment.CenterStart).width(36.dp).fillMaxHeight()
-                .background(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent))),
-            contentAlignment = Alignment.CenterStart,
-        ) { Text("‹", color = Color.White, fontSize = 26.sp, modifier = Modifier.padding(start = 6.dp)) }
+        if (scr.canScrollForward) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
+            Text("›", color = Color.White, fontSize = 34.sp, modifier = Modifier.padding(end = 4.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("$total STILE  ·  WISCHEN FÜR MEHR", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+        if (scr.canScrollBackward) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+            Text("‹", color = Color.White, fontSize = 34.sp, modifier = Modifier.padding(start = 4.dp))
+        }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             repeat(total) { i ->
                 val on = i == pos
                 Box(
-                    Modifier.padding(start = 5.dp).size(if (on) 7.dp else 5.dp).clip(CircleShape)
+                    Modifier.padding(horizontal = 3.dp).size(if (on) 7.dp else 5.dp).clip(CircleShape)
                         .background(if (on) Color.White else Color(0xFF444444)),
                 )
             }
@@ -2081,11 +2094,20 @@ class MainActivity : ComponentActivity() {
         var dragFrom by remember { mutableIntStateOf(-1) }
         var dragPos by remember { mutableStateOf(Offset.Zero) }
         var insIdx by remember { mutableIntStateOf(-1) }
-        val prog = remember { Animatable(1f) }
-        val pop = remember { Animatable(1f) }
+        val popA = remember { Anim() }
         var popId by remember { mutableStateOf<String?>(null) }
-        val lift = remember { Animatable(1f) }
-        val fly = remember { Animatable(1f) }
+        val liftA = remember { Anim() }
+        val flyA = remember { Anim() }
+        val moveA = remember { Anim() }
+        val partA = remember { Anim() }
+        val flyDur = remember { floatArrayOf(260f) }
+        val flyMode = remember { intArrayOf(0) }
+        val sigHold = remember { arrayOf("") }
+        var epoch by remember { mutableIntStateOf(0) }
+        var tick by remember { mutableStateOf(0L) }
+        var parts by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
+        var partAt by remember { mutableStateOf(Offset.Zero) }
+        var dragOrigin by remember { mutableStateOf(Offset.Zero) }
         var flyKey by remember { mutableStateOf<String?>(null) }
         var flyFrom by remember { mutableStateOf(Offset.Zero) }
         var flyTo by remember { mutableStateOf<Offset?>(null) }
@@ -2142,12 +2164,13 @@ class MainActivity : ComponentActivity() {
                 fun resetDrag() { dragKey = null; dragFrom = -1; insIdx = -1 }
 
                 val sig = display.joinToString("|") { it ?: "∅" }
-                LaunchedEffect(sig) {
+                if (sigHold[0] != sig) {
                     prevR.clear()
                     lastR.forEach { (k, v) -> prevR[k] = android.graphics.RectF(v) }
-                    prog.snapTo(0f)
-                    prog.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 520f))
+                    sigHold[0] = sig; moveA.go()
                 }
+                LaunchedEffect(sig) { runTicker { tick = it } }
+                LaunchedEffect(epoch) { runTicker { tick = it } }
                 LaunchedEffect(insIdx) {
                     if (insIdx >= 0 && dragKey != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
@@ -2181,7 +2204,7 @@ class MainActivity : ComponentActivity() {
                                         if (i >= 0) { dragKey = sel[i]; dragFrom = i }
                                     } else {
                                         val pp = palHit(off)
-                                        if (pp >= 0) { dragKey = palKeys[pp]; dragFrom = -1 }
+                                        if (pp >= 0) { dragKey = palKeys[pp]; dragFrom = -1; dragOrigin = Offset(padL + (pp % cols) * (cell + cg) + cell / 2f, palTop + (pp / cols) * (cell + cg) + cell / 2f) }
                                     }
                                     if (dragKey != null) {
                                         selected = -1; palSel = -1
@@ -2189,7 +2212,7 @@ class MainActivity : ComponentActivity() {
                                         val restList = if (dragFrom >= 0) sel.filterIndexed { i, _ -> i != dragFrom } else sel
                                         insIdx = insertAt(off, restList)
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        scope.launch { lift.snapTo(0f); lift.animateTo(1f, spring(0.5f, 520f)) }
+                                        liftA.go(); epoch++
                                     }
                                 },
                                 onDrag = { change, amount ->
@@ -2212,16 +2235,19 @@ class MainActivity : ComponentActivity() {
                                             popId = "$key#${l.take(at).count { it == key }}"
                                             val tr = quickLayout(l, wPx, d).rects[at]
                                             flyKey = key; flyFrom = gp; flyTo = Offset(tr.centerX(), tr.centerY())
-                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
-                                            scope.launch { pop.snapTo(0f); pop.animateTo(1f, spring(0.42f, 420f)) }
+                                            flyMode[0] = 0; flyDur[0] = 260f; flyA.go(); popA.go(); epoch++
                                             onChange(l)
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         } else if (dragFrom >= 0) {
                                             flyKey = key; flyFrom = gp; flyTo = null
-                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+                                            flyMode[0] = 1; flyDur[0] = 170f; flyA.go()
+                                            parts = makeParticles(); partAt = gp; partA.go(); epoch++
                                             onChange(restList)
                                             selected = -1
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        } else {
+                                            flyKey = key; flyFrom = gp; flyTo = dragOrigin
+                                            flyMode[0] = 2; flyDur[0] = 340f; flyA.go(); epoch++
                                         }
                                     }
                                     resetDrag()
@@ -2231,6 +2257,7 @@ class MainActivity : ComponentActivity() {
                         },
                 ) {
                     drawIntoCanvas { cv ->
+                        if (tick < 0L) return@drawIntoCanvas
                         val c = cv.nativeCanvas
                         // Seiten wie im echten Schnellmenü
                         lay.cards.forEachIndexed { pi, card ->
@@ -2260,10 +2287,10 @@ class MainActivity : ComponentActivity() {
                             val id = "$base#$occ"
                             val cur = lay.rects[j]
                             val pr = prevR[id] ?: cur
-                            val f = prog.value
+                            val f = springEase(moveA.t(520f))
                             rf.set(pr.left + (cur.left - pr.left) * f, pr.top + (cur.top - pr.top) * f, pr.right + (cur.right - pr.right) * f, pr.bottom + (cur.bottom - pr.bottom) * f)
                             newLast[id] = android.graphics.RectF(rf)
-                            val popS = if (id == popId) 0.35f + 0.65f * pop.value else 1f
+                            val popS = if (id == popId) 0.35f + 0.65f * springEase(popA.t(460f)) else 1f
                             c.save()
                             if (popS != 1f) c.scale(popS, popS, rf.centerX(), rf.centerY())
                             if (key == null) {
@@ -2352,14 +2379,19 @@ class MainActivity : ComponentActivity() {
                             c.drawBitmap(bmp, null, android.graphics.RectF(gx - z / 2, gy - z / 2, gx + z / 2, gy + z / 2), pIcon)
                             pIcon.alpha = 255
                         }
-                        if (dk != null) ghost(dk, dragPos.x, dragPos.y - 40f * d, 0.7f + 0.3f * lift.value, 1f)
+                        if (dk != null) ghost(dk, dragPos.x, dragPos.y - 40f * d, 0.7f + 0.3f * springEase(liftA.t(320f)), 1f)
                         val fk = flyKey
-                        if (fk != null && fly.value < 1f) {
-                            val f = fly.value
+                        val ft = flyA.t(flyDur[0])
+                        if (fk != null && ft < 1f) {
+                            val f = easeOut(ft)
                             val to = flyTo
-                            if (to != null) ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.45f * f, 1f - f * f)
-                            else ghost(fk, flyFrom.x, flyFrom.y, 1f - 0.7f * f, 1f - f)
+                            when {
+                                flyMode[0] == 0 && to != null -> ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.45f * f, 1f - f * f)
+                                flyMode[0] == 2 && to != null -> ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.3f * f, 1f - f * f * f)
+                                else -> ghost(fk, flyFrom.x, flyFrom.y, 1f - f, 1f - f)
+                            }
                         }
+                        drawParticles(c, pFill, parts, partAt.x, partAt.y, partA.t(760f), d, fgC)
                     }
                 }
             }
@@ -2876,6 +2908,42 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
             letterSpacing = 1.sp,
             maxLines = 1,
         )
+    }
+}
+
+/** Zeitgesteuerte Animation ohne Zustandsrennen: Start wird beim Auslösen sofort gesetzt, das Zeichnen liest die Zeit. */
+private class Anim {
+    var start = 0L
+    fun go() { start = System.nanoTime() }
+    fun t(ms: Float): Float = if (start == 0L) 1f else ((System.nanoTime() - start) / 1_000_000f / ms).coerceIn(0f, 1f)
+}
+
+private fun springEase(t: Float): Float = if (t >= 1f) 1f else 1f - kotlin.math.exp(-7f * t) * kotlin.math.cos(9f * t)
+private fun easeOut(t: Float): Float { val u = 1f - t; return 1f - u * u * u }
+
+private suspend fun runTicker(set: (Long) -> Unit) {
+    val end = System.nanoTime() + 1_000_000_000L
+    while (System.nanoTime() < end) androidx.compose.runtime.withFrameNanos { set(it) }
+}
+
+private fun makeParticles(): List<FloatArray> {
+    val r = java.util.Random()
+    return List(34) {
+        val a = r.nextFloat() * 6.2832f
+        val sp = 40f + r.nextFloat() * 120f
+        floatArrayOf(kotlin.math.cos(a) * sp, kotlin.math.sin(a) * sp - 24f, 1.5f + r.nextFloat() * 3.4f)
+    }
+}
+
+private fun drawParticles(c: android.graphics.Canvas, p: android.graphics.Paint, parts: List<FloatArray>, ox: Float, oy: Float, t: Float, d: Float, color: Int) {
+    if (t >= 1f || parts.isEmpty()) return
+    val al = 1f - t
+    p.style = android.graphics.Paint.Style.FILL
+    for (q in parts) {
+        val x = ox + q[0] * d * t
+        val y = oy + q[1] * d * t + 120f * d * t * t
+        p.color = androidx.core.graphics.ColorUtils.setAlphaComponent(color, (255 * al * al).toInt().coerceIn(0, 255))
+        c.drawCircle(x, y, q[2] * d * (1f - 0.6f * t), p)
     }
 }
 
