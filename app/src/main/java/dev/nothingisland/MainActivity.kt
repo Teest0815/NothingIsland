@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -192,7 +193,7 @@ private val PIE_PRESETS: List<Pair<String, (IslandSettings) -> IslandSettings>> 
 }
 
 private val PIE_PRESET_STANDARD: (IslandSettings) -> IslandSettings = { x ->
-    x.copy(pieStyle = 0, pieCorner = 14, pieGap = 20, pieRing = 82, pieSliderW = 28, pieGrow = 60, pieTileAlpha = 97, pieScrim = 100, pieOutline = 0, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0)
+    x.copy(pieStyle = 0, pieCorner = 14, pieGap = 20, pieRing = 82, pieSliderW = 28, pieSlGap = 6, pieSlGapHov = 16, pieGrow = 60, pieTileAlpha = 97, pieScrim = 100, pieOutline = 0, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0)
 }
 private val PIE_PRESET_NOTHING: (IslandSettings) -> IslandSettings = { x ->
     x.copy(pieStyle = 1, pieCorner = 10, pieGap = 24, pieRing = 78, pieSliderW = 26, pieGrow = 50, pieTileAlpha = 100, pieScrim = 120, pieOutline = 1, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0)
@@ -607,6 +608,8 @@ class MainActivity : ComponentActivity() {
                     SettingSlider("Abstand der Kacheln", "%.1f°".format(s.pieGap / 10f), s.pieGap.toFloat(), 0f..60f) { v -> edit { it.copy(pieGap = (v / 2f).roundToInt() * 2) } }
                     SettingSlider("Dicke des Rings", "${s.pieRing} dp", s.pieRing.toFloat(), 50f..100f) { v -> edit { it.copy(pieRing = v.roundToInt()) } }
                     SettingSlider("Dicke der Regler", "${s.pieSliderW} dp", s.pieSliderW.toFloat(), 16f..40f) { v -> edit { it.copy(pieSliderW = v.roundToInt()) } }
+                    SettingSlider("Abstand Kacheln zu Reglern", "${s.pieSlGap} dp", s.pieSlGap.toFloat(), 0f..40f) { v -> edit { it.copy(pieSlGap = v.roundToInt()) } }
+                    SettingSlider("Abstand beim Wählen einer Kachel", "${s.pieSlGapHov} dp", s.pieSlGapHov.toFloat(), 0f..60f) { v -> edit { it.copy(pieSlGapHov = v.roundToInt()) } }
                     SettingSlider("Größe der Symbole", "${s.pieIconSize} dp", s.pieIconSize.toFloat(), 16f..36f) { v -> edit { it.copy(pieIconSize = v.roundToInt()) } }
                     SettingSlider("Wachsen der Kachel", "${s.pieGrow} %", s.pieGrow.toFloat(), 0f..120f) { v -> edit { it.copy(pieGrow = (v / 5f).roundToInt() * 5) } }
                     SettingSlider("Deckkraft der Kacheln", "${s.pieTileAlpha} %", s.pieTileAlpha.toFloat(), 40f..100f) { v -> edit { it.copy(pieTileAlpha = v.roundToInt()) } }
@@ -670,6 +673,15 @@ class MainActivity : ComponentActivity() {
         var dragFrom by remember { mutableIntStateOf(-1) }
         var dragPos by remember { mutableStateOf(Offset.Zero) }
         var insIdx by remember { mutableIntStateOf(-1) }
+        val scope = rememberCoroutineScope()
+        var pressPal by remember { mutableIntStateOf(-1) }
+        val pop = remember { Animatable(1f) }
+        var popId by remember { mutableStateOf<String?>(null) }
+        val lift = remember { Animatable(1f) }
+        val fly = remember { Animatable(1f) }
+        var flyKey by remember { mutableStateOf<String?>(null) }
+        var flyFrom by remember { mutableStateOf(Offset.Zero) }
+        var flyTo by remember { mutableStateOf<Offset?>(null) }
         val prog = remember { Animatable(1f) }
         val lastMids = remember { HashMap<String, Float>() }
         val prevMids = remember { HashMap<String, Float>() }
@@ -689,7 +701,7 @@ class MainActivity : ComponentActivity() {
                 val cg = 8f * d
                 val cols = ((wPx + cg) / (cell + cg)).toInt().coerceAtLeast(3)
                 val rows = (palKeys.size + cols - 1) / cols
-                val palTop = ringH + 36f * d
+                val palTop = ringH + 46f * d
                 val totalH = palTop + rows * (cell + cg)
                 val cx = if (fromRight) wPx else 0f
                 val cy = ringH / 2f
@@ -743,7 +755,11 @@ class MainActivity : ComponentActivity() {
                         .fillMaxWidth()
                         .height((totalH / d).dp)
                         .pointerInput(csv, wPx, fromRight) {
-                            detectTapGestures { off ->
+                            detectTapGestures(onPress = { off ->
+                                pressPal = if (off.y > ringH + 6f * d) palHit(off) else -1
+                                tryAwaitRelease()
+                                pressPal = -1
+                            }) { off ->
                                 if (off.y <= ringH + 6f * d) {
                                     val i = slotHit(off, slots.size)
                                     selected = if (i == selIdx) -1 else i
@@ -772,6 +788,7 @@ class MainActivity : ComponentActivity() {
                                         val restSize = if (dragFrom >= 0) slots.size - 1 else slots.size
                                         insIdx = insertAt(off, restSize)
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        scope.launch { lift.snapTo(0f); lift.animateTo(1f, spring(0.5f, 520f)) }
                                     }
                                 },
                                 onDrag = { change, amount ->
@@ -790,10 +807,23 @@ class MainActivity : ComponentActivity() {
                                             val l = restList.toMutableList()
                                             val at = insIdx.coerceIn(0, l.size)
                                             l.add(at, key)
+                                            popId = "$key#${l.take(at).count { it == key }}"
+                                            val n2 = l.size
+                                            val rA = Math.toRadians((-90f + (at + 0.5f) * 180f / n2).toDouble())
+                                            val rm2 = (rad + r1) / 2f
+                                            flyKey = key
+                                            flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
+                                            flyTo = Offset(cx + sx * rm2 * Math.cos(rA).toFloat(), cy + rm2 * Math.sin(rA).toFloat())
+                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+                                            scope.launch { pop.snapTo(0f); pop.animateTo(1f, spring(0.42f, 420f)) }
                                             set(l)
                                             selected = if (Pie.isFolder(key)) at else -1
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         } else if (dragFrom >= 0) {
+                                            flyKey = key
+                                            flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
+                                            flyTo = null
+                                            scope.launch { fly.snapTo(0f); fly.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
                                             set(restList)
                                             selected = -1
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -826,6 +856,12 @@ class MainActivity : ComponentActivity() {
                             val pm = prevMids[id] ?: curMid
                             val mid = pm + (curMid - pm) * prog.value
                             newLast[id] = mid
+                            val popS = if (id == popId) 0.35f + 0.65f * pop.value else 1f
+                            val rmid = (rad + r1) / 2f
+                            val pvx = cx + sx * rmid * Math.cos(Math.toRadians(mid.toDouble())).toFloat()
+                            val pvy = cy + rmid * Math.sin(Math.toRadians(mid.toDouble())).toFloat()
+                            c.save()
+                            if (popS != 1f) c.scale(popS, popS, pvx, pvy)
                             Pie.sectorPath(apath, cx, cy, sx, r1, rad, mid - half, mid + half, cornerR)
                             if (key == null) {
                                 pLine.strokeWidth = 1.6f * d
@@ -851,6 +887,7 @@ class MainActivity : ComponentActivity() {
                                     c.drawBitmap(ic, null, android.graphics.RectF(ix - z / 2, iy - z / 2, ix + z / 2, iy + z / 2), pIcon)
                                 }
                             }
+                            c.restore()
                         }
                         lastMids.clear(); lastMids.putAll(newLast)
                         // Mitte: Zähler
@@ -894,21 +931,48 @@ class MainActivity : ComponentActivity() {
                             pIcon.colorFilter = android.graphics.PorterDuffColorFilter(if (isPal) pal[3] else pal[4], android.graphics.PorterDuff.Mode.SRC_IN)
                             c.drawBitmap(palIcons[i], null, android.graphics.RectF(l + (cell - z) / 2, tp + (cell - z) / 2, l + (cell + z) / 2, tp + (cell + z) / 2), pIcon)
                         }
+                        // Name der gedrückten oder gewählten Funktion
+                        val hp = if (dk != null) -1 else if (pressPal >= 0) pressPal else palSel
+                        if (hp in palKeys.indices) {
+                            val nm = Pie.name(palKeys[hp]).uppercase()
+                            pText.textSize = 11f * d
+                            pText.textAlign = android.graphics.Paint.Align.CENTER
+                            val tw = pText.measureText(nm) + 24f * d
+                            val hc = hp % cols
+                            val hr = hp / cols
+                            val mx = padL + hc * (cell + cg) + cell / 2f
+                            val tl = (mx - tw / 2f).coerceIn(4f * d, wPx - tw - 4f * d)
+                            val tt = palTop + hr * (cell + cg) - 32f * d
+                            pFill.style = android.graphics.Paint.Style.FILL
+                            pFill.color = android.graphics.Color.WHITE
+                            c.drawRoundRect(android.graphics.RectF(tl, tt, tl + tw, tt + 25f * d), 12.5f * d, 12.5f * d, pFill)
+                            pText.color = android.graphics.Color.BLACK
+                            c.drawText(nm, tl + tw / 2f, tt + 17f * d, pText)
+                        }
                         // Gezogene Kachel
-                        if (dk != null) {
-                            val gx = dragPos.x
-                            val gy = dragPos.y - 46f * d
-                            pFill.color = android.graphics.Color.argb(70, 0, 0, 0)
-                            c.drawCircle(gx, gy + 5f * d, 31f * d, pFill)
-                            pFill.color = pal[0]
-                            c.drawCircle(gx, gy, 28f * d, pFill)
-                            val gi = if (Pie.isFolder(dk)) QuickActions.icon("folder").asAndroidBitmap() else itemMap[dk]?.icon ?: palKeys.indexOf(dk).let { if (it >= 0) palIcons[it] else null }
+                        fun ghost(gk: String, gx: Float, gy: Float, scl: Float, al: Float) {
+                            pFill.style = android.graphics.Paint.Style.FILL
+                            pFill.color = android.graphics.Color.argb((70 * al).toInt(), 0, 0, 0)
+                            c.drawCircle(gx, gy + 5f * d * scl, 31f * d * scl, pFill)
+                            pFill.color = androidx.core.graphics.ColorUtils.setAlphaComponent(pal[0], (255 * al).toInt().coerceIn(0, 255))
+                            c.drawCircle(gx, gy, 28f * d * scl, pFill)
+                            val gi = if (Pie.isFolder(gk)) QuickActions.icon("folder").asAndroidBitmap() else itemMap[gk]?.icon ?: palKeys.indexOf(gk).let { if (it >= 0) palIcons[it] else null }
                             if (gi != null) {
-                                val z = 28f * d
-                                val tint = Pie.isFolder(dk) || (itemMap[dk]?.tint ?: true)
+                                val z = 28f * d * scl
+                                val tint = Pie.isFolder(gk) || (itemMap[gk]?.tint ?: true)
                                 pIcon.colorFilter = if (tint) android.graphics.PorterDuffColorFilter(pal[3], android.graphics.PorterDuff.Mode.SRC_IN) else null
+                                pIcon.alpha = (255 * al).toInt().coerceIn(0, 255)
                                 c.drawBitmap(gi, null, android.graphics.RectF(gx - z / 2, gy - z / 2, gx + z / 2, gy + z / 2), pIcon)
+                                pIcon.alpha = 255
                             }
+                        }
+                        if (dk != null) ghost(dk, dragPos.x, dragPos.y - 46f * d, 0.7f + 0.3f * lift.value, 1f)
+                        val fk = flyKey
+                        if (fk != null && fly.value < 1f) {
+                            val f = fly.value
+                            val to = flyTo
+                            if (to != null) ghost(fk, flyFrom.x + (to.x - flyFrom.x) * f, flyFrom.y + (to.y - flyFrom.y) * f, 1f - 0.45f * f, 1f - f * f)
+                            else ghost(fk, flyFrom.x, flyFrom.y, 1f - 0.7f * f, 1f - f)
                         }
                     }
                 }
@@ -946,8 +1010,12 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun PieStyleCards(s: IslandSettings) {
         val ctx = this@MainActivity
+        val scr = rememberScrollState()
+        val total = PIE_PRESETS.size
+        val pos = if (scr.maxValue > 0) (scr.value.toFloat() / scr.maxValue * (total - 1)).roundToInt() else 0
+        Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            Modifier.fillMaxWidth().horizontalScroll(scr).padding(vertical = 4.dp, horizontal = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PIE_PRESETS.forEach { (name, fn) ->
@@ -1005,11 +1073,11 @@ class MainActivity : ComponentActivity() {
                                     Pie.dotArc(c, cx, cy, -1f, rr3, -80f, -6f, 0.9f * dd, 3.4f * dd, dp2)
                                     Pie.dotArc(c, cx, cy, -1f, rr3, 80f, 6f, 0.9f * dd, 3.4f * dd, dp2)
                                     dp2.color = android.graphics.Color.WHITE
-                                    Pie.dotArc(c, cx, cy, -1f, rr3, -80f, -40f, 0.9f * dd, 3.4f * dd, dp2)
+                                    Pie.dotArc(c, cx, cy, -1f, rr3, -6f, -40f, 0.9f * dd, 3.4f * dd, dp2)
                                     Pie.dotArc(c, cx, cy, -1f, rr3, 80f, 46f, 0.9f * dd, 3.4f * dd, dp2)
                                 }
                             } else {
-                                arc(-80f, -6f, pal[2]); arc(-80f, -42f, pal[5])
+                                arc(-80f, -6f, pal[2]); arc(-42f, -6f, pal[5])
                                 arc(6f, 80f, pal[2]); arc(46f, 80f, pal[5])
                             }
                             // Kacheln
@@ -1038,6 +1106,27 @@ class MainActivity : ComponentActivity() {
                     }
                     Text(name, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp)
                 }
+            }
+        }
+        if (scr.canScrollForward) Box(
+            Modifier.align(Alignment.CenterEnd).width(44.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black))),
+            contentAlignment = Alignment.CenterEnd,
+        ) { Text("›", color = Color.White, fontSize = 26.sp, modifier = Modifier.padding(end = 6.dp)) }
+        if (scr.canScrollBackward) Box(
+            Modifier.align(Alignment.CenterStart).width(36.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent))),
+            contentAlignment = Alignment.CenterStart,
+        ) { Text("‹", color = Color.White, fontSize = 26.sp, modifier = Modifier.padding(start = 6.dp)) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("$total STILE  ·  WISCHEN FÜR MEHR", color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            repeat(total) { i ->
+                val on = i == pos
+                Box(
+                    Modifier.padding(start = 5.dp).size(if (on) 7.dp else 5.dp).clip(CircleShape)
+                        .background(if (on) Color.White else Color(0xFF444444)),
+                )
             }
         }
     }
@@ -3072,7 +3161,7 @@ private fun PiePreview(s: IslandSettings) {
             val r1 = (rr - s.pieRing * 0.65f * d).coerceAtLeast(24f * d)
             val sw = s.pieSliderW * 0.7f * d
             val pgap = s.pieGap / 10f
-            val sr0 = rr + 8f * d
+            val sr0 = rr + (s.pieSlGap * 0.65f + 3f) * d
             val step = 180f / n
             val fp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             val tilePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -3082,8 +3171,8 @@ private fun PiePreview(s: IslandSettings) {
                 // abdunkelnder Verlauf hinter dem Menü
                 val grad = android.graphics.RadialGradient(
                     ax, ay, (sr0 + sw) * 1.8f,
-                    intArrayOf(android.graphics.Color.argb(170, 0, 0, 0), android.graphics.Color.argb(100, 0, 0, 0), 0),
-                    floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                    intArrayOf(android.graphics.Color.argb(118, 0, 0, 0), android.graphics.Color.argb(84, 0, 0, 0), android.graphics.Color.argb(36, 0, 0, 0), 0),
+                    floatArrayOf(0f, 0.2f, 0.56f, 1f), android.graphics.Shader.TileMode.CLAMP,
                 )
                 val gp = android.graphics.Paint().apply { shader = grad }
                 c.drawRect(0f, 0f, size.width, size.height, gp)
@@ -3105,10 +3194,10 @@ private fun PiePreview(s: IslandSettings) {
                     }
                 }
                 if (s.pieStyle == 1) {
-                    if (s.pieTop in 1..3) dotted(-84f, -6f, -84f, -46f)
+                    if (s.pieTop in 1..3) dotted(-84f, -6f, -6f, -46f)
                     if (s.pieBottom in 1..3) dotted(84f, 6f, 84f, 46f)
                 } else {
-                    if (s.pieTop in 1..3) { arc(-84f, -6f, pal[2]); arc(-84f, -46f, pal[5]) }
+                    if (s.pieTop in 1..3) { arc(-84f, -6f, pal[2]); arc(-46f, -6f, pal[5]) }
                     if (s.pieBottom in 1..3) { arc(6f, 84f, pal[2]); arc(46f, 84f, pal[5]) }
                 }
                 for (i in 0 until n) {

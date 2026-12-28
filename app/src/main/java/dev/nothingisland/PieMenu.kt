@@ -45,6 +45,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlin.math.sin
 
 /** Ein Stück im Kreismenü. */
@@ -261,8 +262,8 @@ internal class PieView(
     private val nothing = st.pieStyle == 1
     private val bnd = RectF()
     private val tAlpha = st.pieTileAlpha.coerceIn(20, 100) / 100f
-    private val sr0 = rr + 16f * d * sc
-    private val sr0min = rr + 6f * d * sc
+    private val sr0min = rr + st.pieSlGap.coerceIn(0, 40) * d * sc
+    private val sr0 = maxOf(sr0min, rr + st.pieSlGapHov.coerceIn(0, 60) * d * sc)
     private val slStart = 90f - Math.toDegrees(asin(((sw / 2f + 3f * d * sc) / (sr0min + sw / 2f)).toDouble())).toFloat()
     private val minOffDeg = Math.toDegrees(((sw * 0.78f + 16.5f * d * sc) / (sr0 + sw / 2f)).toDouble()).toFloat()
     private val sg = Spr()
@@ -320,9 +321,14 @@ internal class PieView(
     private val blob = Paint(Paint.ANTI_ALIAS_FLAG)
     private val scrimM = Matrix()
     private val scrimShader = RadialGradient(
-        0f, 0f, (sr0 + sw) * 1.9f,
-        intArrayOf(Color.argb((185 * st.pieScrim / 100f).toInt().coerceIn(0, 255), 0, 0, 0), Color.argb((120 * st.pieScrim / 100f).toInt().coerceIn(0, 255), 0, 0, 0), Color.argb(0, 0, 0, 0)),
-        floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
+        0f, 0f, (sr0 + sw) * 2.0f,
+        intArrayOf(
+            Color.argb((118 * st.pieScrim / 100f).toInt().coerceIn(0, 255), 0, 0, 0),
+            Color.argb((84 * st.pieScrim / 100f).toInt().coerceIn(0, 255), 0, 0, 0),
+            Color.argb((36 * st.pieScrim / 100f).toInt().coerceIn(0, 255), 0, 0, 0),
+            Color.argb(0, 0, 0, 0),
+        ),
+        floatArrayOf(0f, 0.2f, 0.56f, 1f), Shader.TileMode.CLAMP,
     )
     private val scrimPaint = Paint().apply { shader = scrimShader }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -479,7 +485,7 @@ internal class PieView(
             val dd = abs(phi - subAng(k, m))
             if (dd < bd) { bd = dd; best = k }
         }
-        val ns = if (bd <= subStep(m) * 0.75f && dist > rr + 6f * d * sc) best else -1
+        val ns = if (dist > r1 + 0.72f * (rr - r1)) best else -1
         if (ns != subSel) {
             subSel = ns
             subHov.forEachIndexed { k, s -> s.t = if (k == ns) 1f else 0f }
@@ -532,8 +538,9 @@ internal class PieView(
         }
         if (slActive > 0) {
             val kind = if (slActive == 1) topKind else bottomKind
-            val ang = if (slActive == 1) (phi.coerceIn(-slStart, -6f) + slStart) else (slStart - phi.coerceIn(6f, slStart))
-            val v = ((ang - minOffDeg) / ((slStart - 6f) - minOffDeg)).coerceIn(0f, 1f)
+            val full = if (slActive == 1) topFull - 6f else slStart - 6f
+            val ang = if (slActive == 1) (-6f - phi.coerceIn(-topFull, -6f)) else (slStart - phi.coerceIn(6f, slStart))
+            val v = ((ang - minOffDeg) / (full - minOffDeg)).coerceIn(0f, 1f)
             val f = v.coerceIn(0f, 1f)
             val cur = if (slActive == 1) valTop else valBot
             if (abs(f - cur) > 0.004f) {
@@ -631,7 +638,8 @@ internal class PieView(
                 val ang = fMid + (subAng(kx, m) - fMid) * so
                 val rc = rFold + (r2 - rFold) * so
                 val sf = 0.55f + 0.45f * so.coerceAtMost(1.05f)
-                val half = (stp / 2f - 1.6f + 2.4f * h) * sf
+                val gapSub = gap * rFold / rc
+                val half = (stp / 2f) * sf - gapSub + 2.4f * h
                 val hh = 27f * d * sc * sf
                 val aa = fm * oa * minOf(1f, so * 2.5f)
                 sector(rc - hh - 2f * d * sc * h, rc + hh + 7f * d * sc * h, ang - half, ang + half, cr + 1f * d * sc)
@@ -642,7 +650,6 @@ internal class PieView(
                     blob.style = Paint.Style.FILL
                     blob.color = Color.argb((h * aa * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
                     c.drawPath(path, blob)
-                    if (nothing) dotTexture(c, h * aa)
                 }
                 val rad = Math.toRadians(ang.toDouble())
                 val rm = rc + 3f * d * sc * h
@@ -688,7 +695,6 @@ internal class PieView(
             blob.style = Paint.Style.FILL
             blob.color = Color.argb((h * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
             c.drawPath(path, blob)
-            if (nothing) dotTexture(c, h * oa * am)
         }
         // Symbole
         for (i in 0 until n) {
@@ -751,15 +757,23 @@ internal class PieView(
         }
     }
 
-    /** Ein Regler als Bogen außen: Spur dunkel, Füllung hell vom Randende bis zum Griff, Symbol sitzt am Griff. */
+    // Regler: Symbol sitzt am Randende. Unten zählt 0 am Rand bis 100 in der Mitte, oben 0 in der Mitte bis 100 am Rand.
+    private val topFull = slStart - Math.toDegrees(((sw * 0.5f + 12f * d * sc) / (sr0min + sw / 2f)).toDouble()).toFloat()
+
+    /** Ein Regler als Bogen außen: Spur dunkel, Füllung hell vom Nullpunkt bis zum Griff. */
     private fun dotSlider(c: Canvas, top: Boolean, v: Float, ic: Bitmap?, a: Float) {
         val s0 = sr0min + (sr0 - sr0min) * sg.x.coerceIn(0f, 1f)
         val mid = s0 + sw / 2f
-        val startA = if (top) -slStart else slStart
-        val farA = if (top) -6f else 6f
-        val dir = if (farA > startA) 1f else -1f
-        val span = abs(farA - startA)
-        val kp = startA + dir * (minOffDeg + (span - minOffDeg) * v)
+        val edgeA = if (top) -slStart else slStart
+        val midEnd = if (top) -6f else 6f
+        val zeroA = if (top) -6f else slStart
+        val fullA = if (top) -topFull else 6f
+        val dir = if (fullA > zeroA) 1f else -1f
+        val span = abs(fullA - zeroA)
+        val room = Math.toDegrees(((sw * 0.95f) / mid).toDouble()).toFloat()
+        val edgeIn = edgeA - sign(edgeA) * room
+        val fillStart = if (top) zeroA else edgeIn
+        val kp = zeroA + dir * (minOffDeg + (span - minOffDeg) * v)
         val endFill = kp - dir * Math.toDegrees((7f * d * sc / mid).toDouble()).toFloat()
         val dotR = 1.9f * d * sc
         val spacing = 7.5f * d * sc
@@ -767,10 +781,10 @@ internal class PieView(
         for (r in 0 until 3) {
             val rad = s0 + sw * (0.17f + 0.33f * r)
             fill.color = Color.argb((0.24f * a * 255).toInt(), 255, 255, 255)
-            Pie.dotArc(c, ax, ay, sx, rad, startA, farA, dotR, spacing, fill)
+            Pie.dotArc(c, ax, ay, sx, rad, edgeIn, midEnd, dotR, spacing, fill)
             if (v > 0.004f) {
                 fill.color = Color.argb((a * 255).toInt(), 255, 255, 255)
-                Pie.dotArc(c, ax, ay, sx, rad, startA, endFill, dotR, spacing, fill)
+                Pie.dotArc(c, ax, ay, sx, rad, fillStart, endFill, dotR, spacing, fill)
             }
         }
         val red = Pie.NOTHING_RED
@@ -782,7 +796,7 @@ internal class PieView(
             ax + sx * (s0 - 4f * d) * cos(kr).toFloat(), ay + (s0 - 4f * d) * sin(kr).toFloat(),
             ax + sx * (s0 + sw + 4f * d) * cos(kr).toFloat(), ay + (s0 + sw + 4f * d) * sin(kr).toFloat(), stroke,
         )
-        val ia = Math.toRadians((startA + dir * Math.toDegrees(((sw * 0.78f) / mid).toDouble()).toFloat()).toDouble())
+        val ia = Math.toRadians(edgeA.toDouble())
         ic?.let { bmp ->
             val z = 17f * d * sc
             val kx = ax + sx * mid * cos(ia).toFloat()
@@ -798,32 +812,33 @@ internal class PieView(
         val s0 = sr0min + (sr0 - sr0min) * sg.x.coerceIn(0f, 1f)
         val mid = s0 + sw / 2f
         rectA.set(ax - mid, ay - mid, ax + mid, ay + mid)
-        // Halbkreis bis zum Bildschirmrand: 0 liegt am Rand, 100 in der Mitte
-        val startA = if (top) -slStart else slStart
-        val farA = if (top) -6f else 6f
-        val dir = if (farA > startA) 1f else -1f
-        val span = abs(farA - startA)
+        val edgeA = if (top) -slStart else slStart
+        val midEnd = if (top) -6f else 6f
+        val zeroA = if (top) -6f else slStart
+        val fullA = if (top) -topFull else 6f
+        val dir = if (fullA > zeroA) 1f else -1f
+        val span = abs(fullA - zeroA)
         stroke.strokeWidth = sw
         stroke.strokeCap = Paint.Cap.ROUND
         stroke.color = Color.argb((0.97f * a * 255).toInt(), Color.red(pal[2]), Color.green(pal[2]), Color.blue(pal[2]))
-        arcDraw(c, rectA, minOf(startA, farA), maxOf(startA, farA), stroke)
+        arcDraw(c, rectA, minOf(edgeA, midEnd), maxOf(edgeA, midEnd), stroke)
         val sc5 = pal[5]
         val lightC = Color.argb((a * 255).toInt(), Color.red(sc5), Color.green(sc5), Color.blue(sc5))
-        val kp = startA + dir * (minOffDeg + (span - minOffDeg) * v)
+        val kp = zeroA + dir * (minOffDeg + (span - minOffDeg) * v)
         val gapDeg = Math.toDegrees((7f * d * sc / mid).toDouble()).toFloat()
         val endFill = kp - dir * gapDeg
         if (v > 0.004f) {
             stroke.color = lightC
             stroke.strokeCap = Paint.Cap.BUTT
-            arcDraw(c, rectA, minOf(startA, endFill), maxOf(startA, endFill), stroke)
-            // hinten rund, wie die Spur
-            val sr = Math.toRadians(startA.toDouble())
+            arcDraw(c, rectA, minOf(zeroA, endFill), maxOf(zeroA, endFill), stroke)
+            // am Nullpunkt rund, wie die Spur
+            val sr = Math.toRadians(zeroA.toDouble())
             fill.style = Paint.Style.FILL
             fill.color = lightC
             c.drawCircle(ax + sx * mid * cos(sr).toFloat(), ay + mid * sin(sr).toFloat(), sw / 2f, fill)
         }
-        if (v < 0.92f) {
-            val da = Math.toRadians(farA.toDouble())
+        if (!top && v < 0.92f) {
+            val da = Math.toRadians(midEnd.toDouble())
             fill.style = Paint.Style.FILL
             fill.color = Color.argb((0.85f * a * 255).toInt(), Color.red(sc5), Color.green(sc5), Color.blue(sc5))
             c.drawCircle(ax + sx * mid * cos(da).toFloat(), ay + mid * sin(da).toFloat(), 2.6f * d * sc, fill)
@@ -837,13 +852,13 @@ internal class PieView(
             ax + sx * (s0 - 5f * d) * cos(kr).toFloat(), ay + (s0 - 5f * d) * sin(kr).toFloat(),
             ax + sx * (s0 + sw + 5f * d) * cos(kr).toFloat(), ay + (s0 + sw + 5f * d) * sin(kr).toFloat(), stroke,
         )
-        // Symbol nahe am Rand, also vor dem Strich
-        val ia = Math.toRadians((startA + dir * Math.toDegrees(((sw * 0.78f) / mid).toDouble()).toFloat()).toDouble())
+        // Symbol genau am Randende des Reglers
+        val ia = Math.toRadians(edgeA.toDouble())
         val kx = ax + sx * mid * cos(ia).toFloat()
         val ky = ay + mid * sin(ia).toFloat()
         ic?.let { bmp ->
             val z = 17f * d * sc
-            icon.colorFilter = PorterDuffColorFilter(if (v > 0.004f) Pie.readable(sc5) else pal[4], PorterDuff.Mode.SRC_IN)
+            icon.colorFilter = PorterDuffColorFilter(if (!top && v > 0.004f) Pie.readable(sc5) else pal[4], PorterDuff.Mode.SRC_IN)
             icon.alpha = (a * 255).toInt()
             c.drawBitmap(bmp, null, RectF(kx - z / 2, ky - z / 2, kx + z / 2, ky + z / 2), icon)
         }

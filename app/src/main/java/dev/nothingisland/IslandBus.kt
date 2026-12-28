@@ -185,6 +185,8 @@ data class IslandSettings(
     val pieScrim: Int = 100,
     val pieRing: Int = 82,
     val pieSliderW: Int = 28,
+    val pieSlGap: Int = 6,
+    val pieSlGapHov: Int = 16,
     val pieGrow: Int = 60,
     val pieTileAlpha: Int = 97,
     val pieIconSize: Int = 25,
@@ -798,6 +800,8 @@ object IslandBus {
             pieScrim = p.getInt("pieScrim", d.pieScrim),
             pieRing = p.getInt("pieRing", d.pieRing),
             pieSliderW = p.getInt("pieSliderW", d.pieSliderW),
+            pieSlGap = p.getInt("pieSlGap", d.pieSlGap),
+            pieSlGapHov = p.getInt("pieSlGapHov", d.pieSlGapHov),
             pieGrow = p.getInt("pieGrow", d.pieGrow),
             pieTileAlpha = p.getInt("pieTileAlpha", d.pieTileAlpha),
             pieIconSize = p.getInt("pieIconSize", d.pieIconSize),
@@ -937,6 +941,8 @@ object IslandBus {
             .putInt("pieScrim", s.pieScrim)
             .putInt("pieRing", s.pieRing)
             .putInt("pieSliderW", s.pieSliderW)
+            .putInt("pieSlGap", s.pieSlGap)
+            .putInt("pieSlGapHov", s.pieSlGapHov)
             .putInt("pieGrow", s.pieGrow)
             .putInt("pieTileAlpha", s.pieTileAlpha)
             .putInt("pieIconSize", s.pieIconSize)
