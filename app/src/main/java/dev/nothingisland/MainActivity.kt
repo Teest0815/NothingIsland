@@ -108,6 +108,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
@@ -717,7 +718,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth()) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val wPx = constraints.maxWidth.toFloat()
-                val ringH = 292f * d
+                val ringH = (if (inFolder) 404f else 292f) * d
                 val cell = 50f * d
                 val cg = 8f * d
                 val cols = ((wPx + cg) / (cell + cg)).toInt().coerceAtLeast(3)
@@ -726,17 +727,16 @@ class MainActivity : ComponentActivity() {
                 val totalH = palTop + rows * (cell + cg)
                 val cx = if (fromRight) wPx else 0f
                 val cy = ringH / 2f
-                val rad = ringH / 2f - 8f * d
+                val rad = 138f * d
                 val r1 = rad * 0.4f
                 val sx = if (fromRight) -1f else 1f
                 val padL = (wPx - (cols * (cell + cg) - cg)) / 2f
                 // Ordner offen: der Hauptring schrumpft nach innen, der Ordner bildet den nächsten Ring außen
                 val sub = inFolder
                 val rootN = rootSlots.size.coerceAtLeast(1)
-                val mk = 0.62f
-                val rMainOut = rad * mk
-                val rMainIn = r1 * mk
-                val eIn = if (sub) rMainOut + 7f * d else r1
+                val rMainIn = r1
+                val eIn = if (sub) rad + 8f * d else r1
+                val eOut = if (sub) rad + 54f * d else rad
                 val fMidDeg = if (sub) -90f + (openF + 0.5f) * 180f / rootN else 0f
                 fun stepOf(n: Int): Float = if (sub) minOf(24f, 170f / n.coerceAtLeast(1)) else 180f / n.coerceAtLeast(1)
                 fun startOf(n: Int): Float = if (!sub) -90f else (fMidDeg - stepOf(n) * n / 2f).coerceIn(-88f, 88f - stepOf(n) * n)
@@ -754,7 +754,7 @@ class MainActivity : ComponentActivity() {
                     val lx = (p.x - cx) * sx
                     val ly = p.y - cy
                     val dist = hypot(lx, ly)
-                    if (lx <= 0f || dist < (if (sub) eIn else r1 * 0.8f) || dist > rad + 14f * d) return -1
+                    if (lx <= 0f || dist < (if (sub) eIn else r1 * 0.8f) || dist > eOut + 14f * d) return -1
                     val phi = Math.toDegrees(atan2(ly, lx).toDouble()).toFloat()
                     val idx = Math.floor(((phi - startOf(n)) / stepOf(n)).toDouble()).toInt()
                     return if (sub) (if (idx in 0 until n) idx else -1) else idx.coerceIn(0, n - 1)
@@ -764,7 +764,7 @@ class MainActivity : ComponentActivity() {
                     if (inFolder && dk0 != null && Pie.isFolder(dk0)) return -1
                     val lx = (p.x - cx) * sx
                     val ly = p.y - cy
-                    if (p.y > ringH + 6f * d || lx <= -10f * d || hypot(lx, ly) > rad + 60f * d) return -1
+                    if (p.y > ringH + 6f * d || lx <= -10f * d || hypot(lx, ly) > eOut + 60f * d) return -1
                     if (sub && hypot(lx, ly) < eIn - 12f * d) return -1
                     val phi = Math.toDegrees(atan2(ly, lx.coerceAtLeast(0.01f)).toDouble()).toFloat()
                     val nn = restSize + 1
@@ -801,11 +801,12 @@ class MainActivity : ComponentActivity() {
                     if (insIdx >= 0 && dragKey != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
 
+                Box(Modifier.fillMaxWidth().animateContentSize(spring(0.9f, 320f)).clipToBounds()) {
                 Canvas(
                     Modifier
                         .fillMaxWidth()
                         .height((totalH / d).dp)
-                        .pointerInput(csv, wPx, fromRight) {
+                        .pointerInput(csv, wPx, fromRight, inFolder, openF) {
                             detectTapGestures(onPress = { off ->
                                 pressPal = if (off.y > ringH + 6f * d) palHit(off) else -1
                                 tryAwaitRelease()
@@ -832,7 +833,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        .pointerInput(csv, wPx, fromRight) {
+                        .pointerInput(csv, wPx, fromRight, inFolder, openF) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { off ->
                                     val fromRing = off.y <= ringH + 6f * d
@@ -883,7 +884,7 @@ class MainActivity : ComponentActivity() {
                                             popId = "$key#${l.take(at).count { it == key }}"
                                             val n2 = l.size
                                             val rA = Math.toRadians((startOf(n2) + (at + 0.5f) * stepOf(n2)).toDouble())
-                                            val rm2 = (rad + eIn) / 2f
+                                            val rm2 = (eOut + eIn) / 2f
                                             flyKey = key
                                             flyFrom = Offset(dragPos.x, dragPos.y - 46f * d)
                                             flyTo = Offset(cx + sx * rm2 * Math.cos(rA).toFloat(), cy + rm2 * Math.sin(rA).toFloat())
@@ -921,33 +922,36 @@ class MainActivity : ComponentActivity() {
                         val gap = 1.6f
                         val half = (stepOf(n) / 2f - gap).coerceAtLeast(2f)
                         val cornerR = (st.pieCorner.coerceIn(2, 20) * 0.8f) * d
+                        val shiftOff = (if (inFolder) -56f else 56f) * d * (1f - easeOut(modeA.t(420f)))
+                        c.save()
+                        c.translate(0f, shiftOff)
                         // dezenter Halbkreis als Hintergrund
                         pFill.style = android.graphics.Paint.Style.FILL
                         pFill.color = android.graphics.Color.argb(16, 255, 255, 255)
-                        c.drawCircle(cx, cy, rad + 8f * d, pFill)
+                        c.drawCircle(cx, cy, eOut + 8f * d, pFill)
                         if (sub) {
-                            val ms = 0.55f + 0.45f * springEase(modeA.t(460f))
-                            c.save()
-                            c.scale(ms, ms, cx, cy)
+                            // der normale Ring bleibt unverändert stehen, der Ordner öffnet sich als neuer Ring daneben
                             rootSlots.forEachIndexed { i, rk ->
                                 val mm = -90f + (i + 0.5f) * 180f / rootN
                                 val hh = (90f / rootN - 1.6f).coerceAtLeast(2f)
-                                Pie.sectorPath(apath, cx, cy, sx, rMainIn, rMainOut, mm - hh, mm + hh, cornerR * mk)
+                                Pie.sectorPath(apath, cx, cy, sx, r1, rad, mm - hh, mm + hh, cornerR)
                                 pFill.style = android.graphics.Paint.Style.FILL
                                 pFill.color = if (i == openF) pal[0] else pal[1]
                                 c.drawPath(apath, pFill)
+                                pLine.strokeWidth = 1f * d
+                                pLine.color = android.graphics.Color.argb(if (i == openF) 0 else 60, 255, 255, 255)
+                                c.drawPath(apath, pLine)
                                 val ic = rootItems[rk]?.icon
                                 if (ic != null) {
-                                    val rm = (rMainIn + rMainOut) / 2f
+                                    val rm = (rad + r1) / 2f
                                     val rr2 = Math.toRadians(mm.toDouble())
                                     val ix = cx + sx * rm * Math.cos(rr2).toFloat()
                                     val iy = cy + rm * Math.sin(rr2).toFloat()
-                                    val z = 15f * d
+                                    val z = 24f * d
                                     pIcon.colorFilter = if (rootItems[rk]?.tint != false) android.graphics.PorterDuffColorFilter(if (i == openF) pal[3] else pal[4], android.graphics.PorterDuff.Mode.SRC_IN) else null
                                     c.drawBitmap(ic, null, android.graphics.RectF(ix - z / 2, iy - z / 2, ix + z / 2, iy + z / 2), pIcon)
                                 }
                             }
-                            c.restore()
                         }
                         val counts = HashMap<String, Int>()
                         val newLast = HashMap<String, Float>()
@@ -960,13 +964,13 @@ class MainActivity : ComponentActivity() {
                             val pm = prevMids[id] ?: curMid
                             val mid = pm + (curMid - pm) * springEase(moveA.t(520f))
                             newLast[id] = mid
-                            val popS = (if (id == popId) 0.35f + 0.65f * springEase(popA.t(460f)) else 1f) * (0.55f + 0.45f * springEase(modeA.t(460f)))
-                            val rmid = (rad + eIn) / 2f
+                            val popS = (if (id == popId) 0.35f + 0.65f * springEase(popA.t(460f)) else 1f) * (if (sub) 0.55f + 0.45f * springEase(modeA.t(460f)) else 1f)
+                            val rmid = (eOut + eIn) / 2f
                             val pvx = cx + sx * rmid * Math.cos(Math.toRadians(mid.toDouble())).toFloat()
                             val pvy = cy + rmid * Math.sin(Math.toRadians(mid.toDouble())).toFloat()
                             c.save()
                             if (popS != 1f) c.scale(popS, popS, pvx, pvy)
-                            Pie.sectorPath(apath, cx, cy, sx, eIn, rad, mid - half, mid + half, cornerR)
+                            Pie.sectorPath(apath, cx, cy, sx, eIn, eOut, mid - half, mid + half, cornerR)
                             if (key == null) {
                                 pLine.strokeWidth = 1.6f * d
                                 pLine.color = android.graphics.Color.argb(170, 255, 255, 255)
@@ -982,7 +986,7 @@ class MainActivity : ComponentActivity() {
                                 c.drawPath(apath, pLine)
                                 val ic = itemMap[key]?.icon
                                 if (ic != null) {
-                                    val rm = (rad + eIn) / 2f
+                                    val rm = (eOut + eIn) / 2f
                                     val rr2 = Math.toRadians(mid.toDouble())
                                     val ix = cx + sx * rm * Math.cos(rr2).toFloat()
                                     val iy = cy + rm * Math.sin(rr2).toFloat()
@@ -1005,6 +1009,7 @@ class MainActivity : ComponentActivity() {
                             pText.textSize = 24f * d
                             c.drawText("‹", cx + sx * rC * 0.38f, cy + 8f * d, pText)
                         } else c.drawText("${slots.size}/$maxSlots", cx + sx * rC * 0.38f, cy + 4f * d, pText)
+                        c.restore()
                         // Kopfzeile
                         val dk = dragKey
                         val head = when {
@@ -1090,6 +1095,7 @@ class MainActivity : ComponentActivity() {
                         }
                         drawParticles(c, pFill, parts, partAt.x, partAt.y, partA.t(520f), d, pal[0])
                     }
+                }
                 }
             }
             // Auswahl, Ordner-Inhalt und weitere Quellen
