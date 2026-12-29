@@ -1501,11 +1501,9 @@ class MainActivity : ComponentActivity() {
                 "Version ${pi.versionName} · Build ${pi.longVersionCode}"
             }.getOrDefault("Version unbekannt")
         }
-        Text(ver, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
-        PillButton("TUTORIAL ANSEHEN", filled = false, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { tutorialOpen = true }
 
         // Update-Hinweis: die Suche läuft beim Start der App (siehe SettingsScreen), hier auch auf Knopfdruck.
-        val sUpd by IslandBus.settings.collectAsState()
+        val sv by IslandBus.settings.collectAsState()
         val upd = UpdateState.result
         val updBusy = UpdateState.busy
         val scope = rememberCoroutineScope()
@@ -1522,8 +1520,9 @@ class MainActivity : ComponentActivity() {
         val found = upd as? UpdateCheck.Result.Newer
         if (found != null) {
             Column(
-                Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(20.dp))
-                    .border(1.dp, AppAccent, RoundedCornerShape(20.dp)).padding(20.dp),
+                Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(26.dp))
+                    .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.18f), Color(0xFF101010))))
+                    .border(1.dp, AppAccent, RoundedCornerShape(26.dp)).padding(20.dp),
             ) {
                 Text("UPDATE VERFÜGBAR", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp)
                 Spacer(Modifier.height(6.dp))
@@ -1533,171 +1532,189 @@ class MainActivity : ComponentActivity() {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(found.info.apkUrl))) }
                 }
             }
-        } else {
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when {
-                        updBusy -> "Suche nach Updates …"
-                        upd is UpdateCheck.Result.UpToDate -> "Du hast die neueste Version."
-                        upd is UpdateCheck.Result.Failed -> "Update-Suche fehlgeschlagen (kein Internet?)"
-                        else -> "Update-Suche"
-                    },
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f),
-                )
-                Text(
-                    "PRÜFEN", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp,
-                    modifier = Modifier.clickable { runCheck() }.padding(8.dp),
-                )
-            }
         }
-        ToggleRow("Beim Start nach Updates suchen", sUpd.updateCheck) { c -> IslandBus.updateSettings(ctx) { it.copy(updateCheck = c) } }
 
-        SectionLabel("SETUP")
-        val svk by IslandBus.settings.collectAsState()
-        ToggleRow("Im Hintergrund aktiv halten (stille Benachrichtigung)", svk.keepAlive) { c ->
-            edit { it.copy(keepAlive = c) }
-            if (c) KeepAliveService.start(ctx) else KeepAliveService.stop(ctx)
-        }
-        Spacer(Modifier.height(8.dp))
-        StepRow("01", "Zugriff auf Benachrichtigungen", listenerOk) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        Spacer(Modifier.height(12.dp))
-        StepRow("02", "Über der Statusleiste anzeigen (Barrierefreiheit)", a11yOk) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        Spacer(Modifier.height(12.dp))
-        StepRow("03", "Im Hintergrund aktiv lassen (Akku-Optimierung aus)", batteryOk) {
-            runCatching {
-                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-            }.onFailure {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        GroupLabel("APP", first = true)
+        ListGroup {
+            ListRow(0, "Version", ver, divider = false)
+            ListRow(
+                1, "Updates",
+                when {
+                    updBusy -> "Suche läuft …"
+                    found != null -> "Neue Version verfügbar"
+                    upd is UpdateCheck.Result.UpToDate -> "Du hast die neueste Version"
+                    upd is UpdateCheck.Result.Failed -> "Suche fehlgeschlagen (kein Internet?)"
+                    else -> "Noch nicht geprüft"
+                },
+                onClick = { runCheck() },
+            ) { Text(if (updBusy) "…" else "PRÜFEN", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp) }
+            ListRow(1, "Beim Start nach Updates suchen", hlLabel = "Beim Start nach Updates suchen") {
+                NothingSwitch(sv.updateCheck) { c -> IslandBus.updateSettings(ctx) { it.copy(updateCheck = c) } }
             }
+            ListRow(2, "Tutorial ansehen", onClick = { tutorialOpen = true }) { ListChevron() }
         }
-        if (Build.VERSION.SDK_INT >= 31) {
-            Spacer(Modifier.height(12.dp))
-            StepRow("04", "Bluetooth-Namen lesen (Kopfhörer-Anzeige)", btOk) {
-                btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+
+        GroupLabel("EINRICHTUNG")
+        ListGroup {
+            ListRow(12, "Im Hintergrund aktiv halten", "Stille Benachrichtigung hält die App am Leben", divider = false,
+                hlLabel = "Im Hintergrund aktiv halten (stille Benachrichtigung)") {
+                NothingSwitch(sv.keepAlive) { c ->
+                    edit { it.copy(keepAlive = c) }
+                    if (c) KeepAliveService.start(ctx) else KeepAliveService.stop(ctx)
+                }
+            }
+            ListRow(3, "Zugriff auf Benachrichtigungen", onClick = {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }) { SetupMark(listenerOk) }
+            ListRow(4, "Über der Statusleiste anzeigen", "Barrierefreiheit", onClick = {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }) { SetupMark(a11yOk) }
+            ListRow(5, "Akku-Optimierung aus", "Damit die App im Hintergrund aktiv bleibt", onClick = {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }) { SetupMark(batteryOk) }
+            if (Build.VERSION.SDK_INT >= 31) {
+                ListRow(6, "Bluetooth-Namen lesen", "Für die Kopfhörer-Anzeige", onClick = {
+                    btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                }) { SetupMark(btOk) }
             }
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "02 legt die Island über die Symbole oben und hält die App zuverlässig im Hintergrund am Leben. Die App liest dabei keine Bildschirminhalte. Falls Android die Option ausgraut: Einstellungen > Apps > Nothing Island > ⋮ > „Eingeschränkte Einstellungen zulassen“.",
+            "Die Barrierefreiheit legt die Island über die Symbole oben und hält die App zuverlässig im Hintergrund am Leben. Die App liest dabei keine Bildschirminhalte. Falls Android die Option ausgraut: Einstellungen > Apps > Nothing Island > ⋮ > „Eingeschränkte Einstellungen zulassen“.",
             color = Muted,
             fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (A11yGuard.isWanted(ctx) && !a11yOk) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Android hat die Barrierefreiheit für Nothing Island ausgeschaltet (das passiert, wenn die App beendet wird). Schalte sie bei 02 wieder ein. Damit die App das künftig selbst macht, einmalig am PC: adb shell pm grant dev.nothingisland android.permission.WRITE_SECURE_SETTINGS",
+                "Android hat die Barrierefreiheit für Nothing Island ausgeschaltet (das passiert, wenn die App beendet wird). Schalte sie oben wieder ein. Damit die App das künftig selbst macht, einmalig am PC: adb shell pm grant dev.nothingisland android.permission.WRITE_SECURE_SETTINGS",
                 color = AppAccent,
                 fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
 
-        val sv by IslandBus.settings.collectAsState()
-        FoldCard("SPARMODUS", false, sv.powerSaver != 0) {
-            Text(
-                "Spart Akku: keine Dauer-Animationen (Equalizer, Puls), Zustände werden seltener geprüft. Bei ausgeschaltetem Bildschirm pausiert die Prüfung immer.",
-                color = Muted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "AUS", 1 to "AUTOMATISCH", 2 to "IMMER").forEach { (k, n) ->
-                    Chip(n, sv.powerSaver == k) { edit { it.copy(powerSaver = k) } }
-                }
-            }
-            Text(
-                "Automatisch: aktiv, wenn der Energiesparmodus des Handys an ist oder der Akku unter 20 % liegt.",
-                color = Muted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(bottom = 6.dp),
-            )
-            if (sv.powerSaver != 0) {
+        GroupLabel("VERHALTEN")
+        ListGroup {
+            ListFold("SPARMODUS", 7, "Sparmodus", when (sv.powerSaver) { 0 -> "AUS"; 1 -> "AUTO"; else -> "IMMER" }, first = true) {
                 Text(
-                    "Weiterlaufen lassen, auch wenn der Sparmodus aktiv ist (braucht etwas mehr Akku):",
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    "Spart Akku: keine Dauer-Animationen (Equalizer, Puls), Zustände werden seltener geprüft. Bei ausgeschaltetem Bildschirm pausiert die Prüfung immer.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
-                ToggleRow("Musik-Welle unten in der großen Bubble", sv.lpWave) { c -> edit { it.copy(lpWave = c) } }
-                ToggleRow("Equalizer-Balken bei Musik", sv.lpEq) { c -> edit { it.copy(lpEq = c) } }
-                ToggleRow("Leuchten um die Pille", sv.lpGlow) { c -> edit { it.copy(lpGlow = c) } }
-                ToggleRow("Pulsierender LIVE-Punkt", sv.lpPulse) { c -> edit { it.copy(lpPulse = c) } }
-                ToggleRow("Wellige Fortschrittsbalken (sonst gerade Linie)", sv.lpBar) { c -> edit { it.copy(lpBar = c) } }
-            }
-        }
-
-        FoldCard("HAPTIK", false, sv.haptics) {
-            ToggleRow("Kurz vibrieren beim Aufklappen", sv.haptics) { c ->
-                edit { it.copy(haptics = c) }
-                if (c) QuickActions.hapticPlay(ctx, sv.hapticStyle, sv.hapticMs, sv.hapticAmp)
-            }
-            Text("Art der Vibration", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "FEIN", 1 to "SANFT", 2 to "KLICK", 3 to "DOPPELT", 4 to "FREI").forEach { (k, n) ->
-                    Chip(n, sv.hapticStyle == k) {
-                        edit { it.copy(hapticStyle = k) }
-                        QuickActions.hapticPlay(ctx, k, sv.hapticMs, sv.hapticAmp)
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "AUS", 1 to "AUTOMATISCH", 2 to "IMMER").forEach { (k, n) ->
+                        Chip(n, sv.powerSaver == k) { edit { it.copy(powerSaver = k) } }
                     }
                 }
-            }
-            SettingSlider("Stärke", "${(sv.hapticAmp * 100f / 255f).roundToInt()} %", sv.hapticAmp.toFloat(), 10f..255f) { v ->
-                edit { it.copy(hapticAmp = v.roundToInt()) }
-            }
-            if (sv.hapticStyle == 4) {
-                SettingSlider("Dauer", "${sv.hapticMs} ms", sv.hapticMs.toFloat(), 5f..120f) { v ->
-                    edit { it.copy(hapticMs = v.roundToInt()) }
+                Text(
+                    "Automatisch: aktiv, wenn der Energiesparmodus des Handys an ist oder der Akku unter 20 % liegt.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                if (sv.powerSaver != 0) {
+                    Text(
+                        "Weiterlaufen lassen, auch wenn der Sparmodus aktiv ist (braucht etwas mehr Akku):",
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    )
+                    ToggleRow("Musik-Welle unten in der großen Bubble", sv.lpWave) { c -> edit { it.copy(lpWave = c) } }
+                    ToggleRow("Equalizer-Balken bei Musik", sv.lpEq) { c -> edit { it.copy(lpEq = c) } }
+                    ToggleRow("Leuchten um die Pille", sv.lpGlow) { c -> edit { it.copy(lpGlow = c) } }
+                    ToggleRow("Pulsierender LIVE-Punkt", sv.lpPulse) { c -> edit { it.copy(lpPulse = c) } }
+                    ToggleRow("Wellige Fortschrittsbalken (sonst gerade Linie)", sv.lpBar) { c -> edit { it.copy(lpBar = c) } }
                 }
+        
             }
-            Spacer(Modifier.height(4.dp))
-            PillButton("AUSPROBIEREN", filled = false, modifier = Modifier.fillMaxWidth()) {
-                QuickActions.hapticPlay(ctx, sv.hapticStyle, sv.hapticMs, sv.hapticAmp)
+            ListFold("HAPTIK", 8, "Haptik", if (sv.haptics) "AN" else "AUS") {
+                ToggleRow("Kurz vibrieren beim Aufklappen", sv.haptics) { c ->
+                    edit { it.copy(haptics = c) }
+                    if (c) QuickActions.hapticPlay(ctx, sv.hapticStyle, sv.hapticMs, sv.hapticAmp)
+                }
+                Text("Art der Vibration", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "FEIN", 1 to "SANFT", 2 to "KLICK", 3 to "DOPPELT", 4 to "FREI").forEach { (k, n) ->
+                        Chip(n, sv.hapticStyle == k) {
+                            edit { it.copy(hapticStyle = k) }
+                            QuickActions.hapticPlay(ctx, k, sv.hapticMs, sv.hapticAmp)
+                        }
+                    }
+                }
+                SettingSlider("Stärke", "${(sv.hapticAmp * 100f / 255f).roundToInt()} %", sv.hapticAmp.toFloat(), 10f..255f) { v ->
+                    edit { it.copy(hapticAmp = v.roundToInt()) }
+                }
+                if (sv.hapticStyle == 4) {
+                    SettingSlider("Dauer", "${sv.hapticMs} ms", sv.hapticMs.toFloat(), 5f..120f) { v ->
+                        edit { it.copy(hapticMs = v.roundToInt()) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                PillButton("AUSPROBIEREN", filled = false, modifier = Modifier.fillMaxWidth()) {
+                    QuickActions.hapticPlay(ctx, sv.hapticStyle, sv.hapticMs, sv.hapticAmp)
+                }
+                Spacer(Modifier.height(8.dp))
+        
             }
-            Spacer(Modifier.height(8.dp))
         }
 
-        FoldCard("TESTEN", false) {
-            Text("Zeigt Beispiele in der Island.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("MELDUNG", filled = true, modifier = Modifier.weight(1f)) {
-                    postTestMessage("Nothing Island", "Test-Benachrichtigung", "So sieht deine Island aus.", 0)
+        GroupLabel("WERKZEUGE")
+        ListGroup {
+            ListFold("TESTEN", 9, "Testen", "", first = true) {
+                Text("Zeigt Beispiele in der Island.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton("MELDUNG", filled = true, modifier = Modifier.weight(1f)) {
+                        postTestMessage("Nothing Island", "Test-Benachrichtigung", "So sieht deine Island aus.", 0)
+                    }
+                    PillButton("STAPEL", filled = false, modifier = Modifier.weight(1f)) {
+                        // Mehrere Meldungen kurz hintereinander: zum Testen von Stapel, Durchwischen und Zusammenfassen.
+                        val tests = listOf(
+                            Triple("Nachrichten", "Lena", "Hast du kurz Zeit?"),
+                            Triple("Kalender", "Termin in 10 Min", "Team-Meeting"),
+                            Triple("Mail", "Rechnung Oktober", "Anbei die Rechnung als PDF."),
+                            Triple("Nachrichten", "Max", "Bin gleich da"),
+                        )
+                        val h = android.os.Handler(android.os.Looper.getMainLooper())
+                        tests.forEachIndexed { i, t -> h.postDelayed({ postTestMessage(t.first, t.second, t.third, i + 1) }, i * 900L) }
+                    }
+                    PillButton("PANEL", filled = false, modifier = Modifier.weight(1f)) { IslandBus.setQuick(true) }
                 }
-                PillButton("STAPEL", filled = false, modifier = Modifier.weight(1f)) {
-                    // Mehrere Meldungen kurz hintereinander: zum Testen von Stapel, Durchwischen und Zusammenfassen.
-                    val tests = listOf(
-                        Triple("Nachrichten", "Lena", "Hast du kurz Zeit?"),
-                        Triple("Kalender", "Termin in 10 Min", "Team-Meeting"),
-                        Triple("Mail", "Rechnung Oktober", "Anbei die Rechnung als PDF."),
-                        Triple("Nachrichten", "Max", "Bin gleich da"),
-                    )
-                    val h = android.os.Handler(android.os.Looper.getMainLooper())
-                    tests.forEachIndexed { i, t -> h.postDelayed({ postTestMessage(t.first, t.second, t.third, i + 1) }, i * 900L) }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton("TIMER", filled = false, modifier = Modifier.weight(1f)) {
+                        val left = 5 * 60_000L
+                        IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
+                    }
+                    PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoMusic()) }
+                    PillButton("NAVI", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoNav()) }
                 }
-                PillButton("PANEL", filled = false, modifier = Modifier.weight(1f)) { IslandBus.setQuick(true) }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("TIMER", filled = false, modifier = Modifier.weight(1f)) {
-                    val left = 5 * 60_000L
-                    IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
+                Spacer(Modifier.height(10.dp))
+                PillButton("ALLES LEEREN", filled = false, modifier = Modifier.fillMaxWidth()) {
+                    IslandBus.removeOngoing("demo-timer")
+                    IslandBus.removeOngoing("demo-music")
+                    IslandBus.removeOngoing("demo-nav")
+                    IslandBus.removeOngoing("demo-workout")
                 }
-                PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoMusic()) }
-                PillButton("NAVI", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoNav()) }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Tipp: Tippe auf die kleine Pille, um sie aufzuklappen. Tippen auf die Ruhe-Pille oder langes Drücken auf die kleine Pille öffnet den Schnellzugriff. Mehrere Meldungen liegen wie Karten übereinander: Wischen entfernt die oberste, die nächste rückt nach.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+        
             }
-            Spacer(Modifier.height(10.dp))
-            PillButton("ALLES LEEREN", filled = false, modifier = Modifier.fillMaxWidth()) {
-                IslandBus.removeOngoing("demo-timer")
-                IslandBus.removeOngoing("demo-music")
-                IslandBus.removeOngoing("demo-nav")
-                IslandBus.removeOngoing("demo-workout")
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "Tipp: Tippe auf die kleine Pille, um sie aufzuklappen. Tippen auf die Ruhe-Pille oder langes Drücken auf die kleine Pille öffnet den Schnellzugriff. Mehrere Meldungen liegen wie Karten übereinander: Wischen entfernt die oberste, die nächste rückt nach.",
-                color = Muted,
-                fontSize = 12.sp,
-            )
-            Spacer(Modifier.height(8.dp))
+            ListRow(10, "Einstellungen sichern", "Layout, Schalter, Kacheln, App-Regeln (ohne Home-Assistant-Zugang)", onClick = {
+                backupSave.launch("nothingisland-backup.json")
+            }) { ListChevron() }
+            ListRow(11, "Wiederherstellen", "Aus einer Sicherungsdatei laden", onClick = {
+                backupLoad.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+            }) { ListChevron() }
         }
 
         var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
@@ -1760,21 +1777,6 @@ class MainActivity : ComponentActivity() {
             PillButton("LÖSCHEN", filled = false, modifier = Modifier.fillMaxWidth()) {
                 getSharedPreferences("island_prefs", MODE_PRIVATE).edit().remove("clipDump").apply()
                 clipDump = null
-            }
-        }
-
-        SectionLabel("BACKUP")
-        Text(
-            "Sichert Layout, Schalter, Kacheln und App-Regeln in eine Datei. Der Home-Assistant-Zugang ist nicht enthalten.",
-            color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-            modifier = Modifier.padding(bottom = 10.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton("SICHERN", filled = true, modifier = Modifier.weight(1f)) {
-                backupSave.launch("nothingisland-backup.json")
-            }
-            PillButton("WIEDERHERSTELLEN", filled = false, modifier = Modifier.weight(1f)) {
-                backupLoad.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
             }
         }
 
@@ -3850,6 +3852,178 @@ private fun Reveal(index: Int, content: @Composable () -> Unit) {
     LaunchedEffect(Unit) { delay(70L + 55L * index); shown = true }
     val a by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.85f, stiffness = 260f), label = "reveal")
     Box(Modifier.graphicsLayer { alpha = a.coerceIn(0f, 1f); translationY = (1f - a) * 36.dp.toPx() }) { content() }
+}
+
+@Composable
+private fun GroupLabel(text: String, first: Boolean = false) {
+    Spacer(Modifier.height(if (first) 8.dp else 26.dp))
+    Text(text, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
+}
+
+/** Gruppe aus Listenzeilen in einer gemeinsamen abgerundeten Fläche. */
+@Composable
+private fun ListGroup(content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(26.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xFF101010)).border(1.dp, CardBorder, shape)) { content() }
+}
+
+@Composable
+private fun ListChevron() { Text("›", color = Muted, fontSize = 22.sp) }
+
+@Composable
+private fun CheckMark(size: androidx.compose.ui.unit.Dp, color: Color) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.minDimension
+        drawLine(color, Offset(w * 0.1f, w * 0.55f), Offset(w * 0.4f, w * 0.85f), strokeWidth = w * 0.16f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.4f, w * 0.85f), Offset(w * 0.95f, w * 0.18f), strokeWidth = w * 0.16f, cap = StrokeCap.Round)
+    }
+}
+
+/** Rechts in einer Setup-Zeile: Haken, wenn erledigt, sonst „EINRICHTEN ›“. */
+@Composable
+private fun SetupMark(done: Boolean) {
+    if (done) {
+        Box(Modifier.size(26.dp).clip(CircleShape).background(AppAccent), contentAlignment = Alignment.Center) { CheckMark(13.dp, IslandTheme.onAccent) }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("EINRICHTEN", color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp)
+            Spacer(Modifier.width(6.dp))
+            ListChevron()
+        }
+    }
+}
+
+@Composable
+private fun ListRow(
+    glyph: Int,
+    title: String,
+    subtitle: String? = null,
+    divider: Boolean = true,
+    hlLabel: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {},
+) {
+    val hl = rowHighlight(hlLabel ?: title)
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    Column(Modifier.fillMaxWidth().then(hl.modifier)) {
+        if (divider) Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(1.dp).background(Color(0xFF1C1C1C)))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (down) Color(0xFF191919) else Color.Transparent)
+                .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(AppAccent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                RowGlyph(glyph, AppAccent)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontSize = 15.sp)
+                if (subtitle != null) Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 2.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            trailing()
+        }
+    }
+}
+
+/** Zeile, die sich zu weiteren Einstellungen aufklappt (auch von der Suche geöffnet). */
+@Composable
+private fun ListFold(key: String, glyph: Int, title: String, value: String, first: Boolean = false, content: @Composable () -> Unit) {
+    var open by rememberSaveable(key) { mutableStateOf(false) }
+    val bring = remember { BringIntoViewRequester() }
+    val nav = SettingsNav.req
+    LaunchedEffect(nav?.id) {
+        if (nav != null && key in nav.path) {
+            open = true
+            if (nav.path.lastOrNull() == key && nav.label == null) { delay(380); runCatching { bring.bringIntoView() } }
+        }
+    }
+    val rot by animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "lfChev")
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(bring).animateContentSize(spring(dampingRatio = 0.85f, stiffness = 400f))) {
+        ListRow(glyph, title, divider = !first, onClick = { open = !open }) {
+            if (value.isNotEmpty()) {
+                Text(value, color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text("›", color = Muted, fontSize = 22.sp, modifier = Modifier.graphicsLayer { rotationZ = rot })
+        }
+        AnimatedVisibility(visible = open, enter = fadeIn(tween(220, delayMillis = 40)), exit = fadeOut(tween(120))) {
+            CompositionLocalProvider(LocalFoldName provides key) {
+                Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 12.dp)) { content() }
+            }
+        }
+    }
+}
+
+/** Kleine Symbole für die Listenzeilen. */
+@Composable
+private fun RowGlyph(kind: Int, color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val w = size.minDimension
+        val sw = w * 0.1f
+        val st = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        fun pathOf(vararg p: Float, close: Boolean = false) = androidx.compose.ui.graphics.Path().apply {
+            moveTo(p[0] * w, p[1] * w)
+            var i = 2
+            while (i < p.size) { lineTo(p[i] * w, p[i + 1] * w); i += 2 }
+            if (close) close()
+        }
+        when (kind) {
+            0 -> { // Info
+                drawCircle(color, w * 0.42f, center, style = st)
+                drawCircle(color, w * 0.06f, Offset(w * 0.5f, w * 0.3f))
+                drawLine(color, Offset(w * 0.5f, w * 0.45f), Offset(w * 0.5f, w * 0.72f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            1 -> { // Aktualisieren
+                drawArc(color, 30f, 280f, false, Offset(w * 0.14f, w * 0.14f), Size(w * 0.72f, w * 0.72f), style = st)
+                drawPath(pathOf(0.62f, 0.02f, 0.88f, 0.16f, 0.66f, 0.3f), color, style = st)
+            }
+            2 -> drawPath(pathOf(0.3f, 0.14f, 0.84f, 0.5f, 0.3f, 0.86f, close = true), color, style = st) // Play
+            3 -> { // Benachrichtigung
+                drawCircle(color, w * 0.34f, Offset(w * 0.46f, w * 0.54f), style = st)
+                drawCircle(color, w * 0.13f, Offset(w * 0.82f, w * 0.2f))
+            }
+            4 -> { // Auge
+                drawOval(color, Offset(w * 0.06f, w * 0.26f), Size(w * 0.88f, w * 0.48f), style = st)
+                drawCircle(color, w * 0.11f, center)
+            }
+            5 -> { // Akku
+                drawRoundRect(color, Offset(w * 0.08f, w * 0.28f), Size(w * 0.78f, w * 0.44f), androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = st)
+                drawLine(color, Offset(w * 0.94f, w * 0.42f), Offset(w * 0.94f, w * 0.58f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawRoundRect(color, Offset(w * 0.18f, w * 0.38f), Size(w * 0.34f, w * 0.24f), androidx.compose.ui.geometry.CornerRadius(w * 0.04f))
+            }
+            6 -> drawPath(pathOf(0.28f, 0.3f, 0.72f, 0.7f, 0.5f, 0.92f, 0.5f, 0.08f, 0.72f, 0.3f, 0.28f, 0.7f), color, style = st) // Bluetooth
+            7 -> drawPath(pathOf(0.58f, 0.04f, 0.22f, 0.56f, 0.48f, 0.56f, 0.4f, 0.96f, 0.78f, 0.4f, 0.52f, 0.4f, close = true), color, style = st) // Blitz
+            8 -> { // Vibration
+                drawRoundRect(color, Offset(w * 0.3f, w * 0.1f), Size(w * 0.4f, w * 0.8f), androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = st)
+                drawLine(color, Offset(w * 0.12f, w * 0.34f), Offset(w * 0.12f, w * 0.66f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.88f, w * 0.34f), Offset(w * 0.88f, w * 0.66f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            9 -> { // Kolben
+                drawPath(pathOf(0.38f, 0.1f, 0.38f, 0.42f, 0.14f, 0.86f, 0.86f, 0.86f, 0.62f, 0.42f, 0.62f, 0.1f), color, style = st)
+                drawLine(color, Offset(w * 0.3f, w * 0.1f), Offset(w * 0.7f, w * 0.1f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            10, 11 -> { // Sichern / Wiederherstellen
+                val up = kind == 11
+                val y0 = if (up) 0.62f else 0.1f
+                val y1 = if (up) 0.1f else 0.62f
+                drawLine(color, Offset(w * 0.5f, w * y0), Offset(w * 0.5f, w * y1), strokeWidth = sw, cap = StrokeCap.Round)
+                val tip = if (up) 0.1f else 0.62f
+                val back = if (up) 0.34f else 0.38f
+                drawLine(color, Offset(w * 0.3f, w * back), Offset(w * 0.5f, w * tip), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.7f, w * back), Offset(w * 0.5f, w * tip), strokeWidth = sw, cap = StrokeCap.Round)
+                drawPath(pathOf(0.12f, 0.68f, 0.12f, 0.9f, 0.88f, 0.9f, 0.88f, 0.68f), color, style = st)
+            }
+            else -> { // Ein/Aus
+                drawArc(color, -60f, 300f, false, Offset(w * 0.14f, w * 0.18f), Size(w * 0.72f, w * 0.72f), style = st)
+                drawLine(color, Offset(w * 0.5f, w * 0.06f), Offset(w * 0.5f, w * 0.46f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+        }
+    }
 }
 
 @Composable
