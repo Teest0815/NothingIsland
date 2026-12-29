@@ -169,7 +169,7 @@ private fun searchSettings(q: String): List<SettingEntry> {
     if (words.isEmpty()) return emptyList()
     val scored = SETTING_INDEX.mapNotNull { e ->
         val label = searchKey(e.label)
-        val hay = label + " " + searchKey(e.path.joinToString(" ")) + " " + searchKey(TABS[e.tab]) + " " + searchKey(searchExtra(e))
+        val hay = label + " " + searchKey(e.path.joinToString(" ")) + " " + searchKey(SETTINGS_TABS[e.tab]) + " " + searchKey(searchExtra(e))
         if (!words.all { hay.contains(it) }) return@mapNotNull null
         var sc = 0
         if (words.all { label.contains(it) }) sc += 4
@@ -200,7 +200,9 @@ private val PIE_PRESET_NOTHING: (IslandSettings) -> IslandSettings = { x ->
     x.copy(pieStyle = 1, pieCorner = 10, pieGap = 24, pieRing = 78, pieSliderW = 26, pieGrow = 50, pieTileAlpha = 100, pieScrim = 120, pieOutline = 1, pieTileColor = 0, pieHiColor = 0, pieIconColor = 0, pieSliderColor = 0)
 }
 
-private val TABS = listOf("START", "LAYOUT", "FUNKTION", "DESIGN", "APPS")
+private val TABS = listOf("LAYOUT", "FUNKTION", "DESIGN", "APPS")
+/** Reihenfolge der Seiten im Einstellungs-Index: 0 = Zahnrad-Seite, 1–4 = Island-Reiter. */
+private val SETTINGS_TABS = listOf("EINSTELLUNGEN", "LAYOUT", "FUNKTION", "DESIGN", "APPS")
 
 private val STATUS_TYPES = listOf(
     "torch" to "Taschenlampe",
@@ -341,7 +343,7 @@ class MainActivity : ComponentActivity() {
                         label = "title",
                     ) { p ->
                         Text(
-                            if (p == 0) "NOTHING ISLAND" else "KREISMENÜ",
+                            when (p) { 0 -> "NOTHING ISLAND"; 1 -> "KREISMENÜ"; else -> "EINSTELLUNGEN" },
                             color = Color.White,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -353,7 +355,7 @@ class MainActivity : ComponentActivity() {
                         if (searchOpen) { query = ""; focus.clearFocus() }
                         searchOpen = !searchOpen
                     }) { c -> SearchGlyph(c) }
-                    HeaderIconButton(active = if (page == 0) s.islandOn else s.pieOn, accentFill = true, onClick = {
+                    if (page != 2) HeaderIconButton(active = if (page == 0) s.islandOn else s.pieOn, accentFill = true, onClick = {
                         if (page == 0) edit { it.copy(islandOn = !s.islandOn) } else edit { it.copy(pieOn = !s.pieOn) }
                     }) { c -> PowerGlyph(c) }
                 }
@@ -368,7 +370,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 AnimatedVisibility(
-                    visible = true,
+                    visible = page != 2,
                     enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(220, delayMillis = 80)),
                     exit = shrinkVertically(tween(200)) + fadeOut(tween(120)),
                 ) {
@@ -402,7 +404,12 @@ class MainActivity : ComponentActivity() {
                     },
                     label = "page",
                 ) { pg ->
-                if (pg == 1) {
+                if (pg == 2) {
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp)) {
+                        StartTab()
+                        Spacer(Modifier.height(48.dp))
+                    }
+                } else if (pg == 1) {
                     Column(Modifier.fillMaxSize().verticalScroll(pscroll).padding(horizontal = 24.dp)) {
                         AnimatedContent(
                             targetState = ptab,
@@ -422,7 +429,7 @@ class MainActivity : ComponentActivity() {
                 } else if (query.isNotBlank()) {
                     SearchResults(query) { e ->
                         focus.clearFocus()
-                        tab = e.tab
+                        if (e.tab == 0) page = 2 else { page = 0; tab = e.tab - 1 }
                         query = ""
                         SettingsNav.go(e)
                     }
@@ -442,7 +449,7 @@ class MainActivity : ComponentActivity() {
                     },
                     label = "tab",
                 ) { t ->
-                    if (t == 4) {
+                    if (t == 3) {
                         AppRulesTab(s)
                     } else {
                         Column(
@@ -452,9 +459,8 @@ class MainActivity : ComponentActivity() {
                                 .padding(horizontal = 24.dp),
                         ) {
                             when (t) {
-                                0 -> StartTab()
-                                1 -> LayoutTab(s)
-                                2 -> FunctionTab(s)
+                                0 -> LayoutTab(s)
+                                1 -> FunctionTab(s)
                                 else -> DesignTab(s)
                             }
                             Spacer(Modifier.height(48.dp))
@@ -464,7 +470,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             NothingNavBar(
-                selected = page,
+                selected = if (page == 2) -1 else page,
+                gearSelected = page == 2,
+                onGear = { focus.clearFocus(); page = 2 },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
                 items = listOf(
                     NavItem("Island") { c -> IslandGlyph(c) },
@@ -1399,7 +1407,7 @@ class MainActivity : ComponentActivity() {
                         .padding(horizontal = 6.dp, vertical = 12.dp),
                 ) {
                     Text(e.label, color = Color.White, fontSize = 14.sp)
-                    val crumb = (listOf(TABS[e.tab]) + e.path.filter { it != e.label }).joinToString("  ›  ")
+                    val crumb = (listOf(SETTINGS_TABS[e.tab]) + e.path.filter { it != e.label }).joinToString("  ›  ")
                     Text(crumb, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 3.dp))
                 }
             }
@@ -3380,6 +3388,31 @@ private fun PieGlyph(color: Color) {
     }
 }
 
+@Composable
+private fun GearGlyph(color: Color) {
+    Canvas(Modifier.size(24.dp)) {
+        val c = center
+        val r = size.minDimension / 2f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            val teeth = 8
+            for (i in 0 until teeth) {
+                val a = Math.toRadians(i * 360.0 / teeth)
+                fun pt(rad: Float, da: Double) = Offset(c.x + rad * Math.cos(a + Math.toRadians(da)).toFloat(), c.y + rad * Math.sin(a + Math.toRadians(da)).toFloat())
+                val p0 = pt(r * 0.76f, -15.0)
+                val p1 = pt(r, -9.5)
+                val p2 = pt(r, 9.5)
+                val p3 = pt(r * 0.76f, 15.0)
+                if (i == 0) moveTo(p0.x, p0.y) else lineTo(p0.x, p0.y)
+                lineTo(p1.x, p1.y); lineTo(p2.x, p2.y); lineTo(p3.x, p3.y)
+            }
+            close()
+            addOval(androidx.compose.ui.geometry.Rect(c, r * 0.36f))
+        }
+        drawPath(path, color)
+    }
+}
+
 private class RowHl(val modifier: Modifier)
 
 /** Zeile, die die Suche gefunden hat: scrollt ins Bild und leuchtet kurz auf. */
@@ -3623,10 +3656,14 @@ class NavItem(val label: String, val glyph: @Composable (Color) -> Unit)
  * ist ausgefüllt (hell auf dunkel) und zeigt ihren Namen in Monospace, die anderen nur das Symbol.
  */
 @Composable
-private fun NothingNavBar(selected: Int, items: List<NavItem>, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    Box(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+private fun NothingNavBar(selected: Int, gearSelected: Boolean, onGear: () -> Unit, items: List<NavItem>, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Row(
-            Modifier.fillMaxWidth()
+            Modifier.weight(1f)
                 .clip(CircleShape)
                 .background(Color(0xFF1A1A1A))
                 .border(1.dp, CardBorder, CircleShape)
@@ -3664,6 +3701,16 @@ private fun NothingNavBar(selected: Int, items: List<NavItem>, modifier: Modifie
                 }
             }
         }
+        val gbg by animateColorAsState(if (gearSelected) Color.White else Color(0xFF1A1A1A), tween(250), label = "gearBg")
+        val gfg by animateColorAsState(if (gearSelected) Color.Black else Muted, tween(250), label = "gearFg")
+        Box(
+            Modifier.size(60.dp)
+                .clip(CircleShape)
+                .background(gbg)
+                .border(1.dp, CardBorder, CircleShape)
+                .clickable { onGear() },
+            contentAlignment = Alignment.Center,
+        ) { GearGlyph(gfg) }
     }
 }
 
