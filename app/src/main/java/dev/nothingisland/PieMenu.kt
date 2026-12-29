@@ -780,13 +780,18 @@ internal class PieView(
         // helle Kachel blendet ein, ragt ein wenig nach außen
         for (i in 0 until n) {
             val h = hov[i].x.coerceIn(0f, 1f)
-            val s = os[i].x.coerceIn(0f, 1f)
+            val s = os[i].x.coerceAtLeast(0f)
             val am = if (i == fIdx) 1f else 1f - fm
-            if (h <= 0.01f || s <= 0.3f || am <= 0.01f) continue
+            if (h <= 0.01f || s <= 0.004f || am <= 0.01f) continue
+            c.save()
+            // gleiche Auffächer-Bewegung wie die dunkle Kachel darunter
+            c.rotate(-sx * ((ta0[i] + ta1[i]) / 2f) * 0.5f * (1f - s).coerceAtLeast(0f), ax, ay)
+            c.scale(s, s, ax, ay)
             sector(r1, rr + 7f * d * sc * h, ta0[i] + gap, ta1[i] - gap, cr)
             blob.style = Paint.Style.FILL
-            blob.color = Color.argb((h * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
+            blob.color = Color.argb((h * s.coerceIn(0f, 1f) * oa * am * 255).toInt(), Color.red(light), Color.green(light), Color.blue(light))
             c.drawPath(path, blob)
+            c.restore()
         }
         // Symbole
         for (i in 0 until n) {

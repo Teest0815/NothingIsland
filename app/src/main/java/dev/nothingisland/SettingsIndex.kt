@@ -4,7 +4,7 @@ package dev.nothingisland
 internal data class SettingEntry(val label: String, val tab: Int, val path: List<String>, val isFold: Boolean)
 
 internal val SETTING_INDEX: List<SettingEntry> = listOf(
-    SettingEntry("Beim Öffnen nach Updates suchen", 0, listOf(), false),
+    SettingEntry("Beim Start nach Updates suchen", 0, listOf(), false),
     SettingEntry("SETUP", 0, listOf(), false),
     SettingEntry("SPARMODUS", 0, listOf("SPARMODUS"), true),
     SettingEntry("Musik-Welle unten in der großen Bubble", 0, listOf("SPARMODUS"), false),
@@ -70,8 +70,8 @@ internal val SETTING_INDEX: List<SettingEntry> = listOf(
     SettingEntry("Laden (grün, flammt beim Anstecken auf)", 2, listOf("LEUCHTEN"), false),
     SettingEntry("Kamera oder Mikrofon in Benutzung", 2, listOf("LEUCHTEN"), false),
     SettingEntry("Akku schwach oder kritisch (rot)", 2, listOf("LEUCHTEN"), false),
-    SettingEntry("HINTERGRUND", 2, listOf("HINTERGRUND"), true),
-    SettingEntry("Im Hintergrund aktiv halten (stille Benachrichtigung)", 2, listOf("HINTERGRUND"), false),
+    SettingEntry("HINTERGRUND", 0, listOf("HINTERGRUND"), true),
+    SettingEntry("Im Hintergrund aktiv halten (stille Benachrichtigung)", 0, listOf("HINTERGRUND"), false),
     SettingEntry("MUSIK", 2, listOf("MUSIK"), true),
     SettingEntry("Equalizer-Balken bei laufender Musik", 2, listOf("MUSIK"), false),
     SettingEntry("Leuchten reagiert auf die Musik (braucht Mikrofon-Berechtigung, geht nicht auf jedem Gerät)", 2, listOf("MUSIK"), false),

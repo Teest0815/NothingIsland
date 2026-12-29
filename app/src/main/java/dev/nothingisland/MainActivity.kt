@@ -301,6 +301,16 @@ class MainActivity : ComponentActivity() {
             tutorialOpen = false
             getSharedPreferences("island_prefs", MODE_PRIVATE).edit().putBoolean("tutorialSeen", true).apply()
         }
+        // Beim Start der App automatisch nach Updates suchen
+        LaunchedEffect(Unit) {
+            if (IslandBus.settings.value.updateCheck && !UpdateState.busy && UpdateState.result == null) {
+                UpdateState.busy = true
+                val r = withContext(kotlinx.coroutines.Dispatchers.IO) { UpdateCheck.fetch(this@MainActivity) }
+                UpdateState.result = r
+                UpdateState.busy = false
+                getSharedPreferences("island_prefs", MODE_PRIVATE).edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply()
+            }
+        }
         // Tab und Scrollposition liegen außerhalb des key-Blocks, damit ein Theme-Wechsel sie nicht zurücksetzt.
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var query by rememberSaveable { mutableStateOf("") }
@@ -472,6 +482,7 @@ class MainActivity : ComponentActivity() {
             NothingNavBar(
                 selected = if (page == 2) -1 else page,
                 gearSelected = page == 2,
+                gearBadge = UpdateState.result is UpdateCheck.Result.Newer,
                 onGear = { focus.clearFocus(); page = 2 },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
                 items = listOf(
@@ -1437,24 +1448,20 @@ class MainActivity : ComponentActivity() {
         Text(ver, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
         PillButton("TUTORIAL ANSEHEN", filled = false, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { tutorialOpen = true }
 
-        // Update-Hinweis: sucht beim Öffnen (höchstens alle 6 Stunden) oder auf Knopfdruck.
+        // Update-Hinweis: die Suche läuft beim Start der App (siehe SettingsScreen), hier auch auf Knopfdruck.
         val sUpd by IslandBus.settings.collectAsState()
-        var upd by remember { mutableStateOf<UpdateCheck.Result?>(null) }
-        var updBusy by remember { mutableStateOf(false) }
+        val upd = UpdateState.result
+        val updBusy = UpdateState.busy
         val scope = rememberCoroutineScope()
         fun runCheck() {
-            if (updBusy) return
-            updBusy = true
+            if (UpdateState.busy) return
+            UpdateState.busy = true
             scope.launch {
                 val r = withContext(kotlinx.coroutines.Dispatchers.IO) { UpdateCheck.fetch(ctx) }
-                upd = r
-                updBusy = false
+                UpdateState.result = r
+                UpdateState.busy = false
                 getSharedPreferences("island_prefs", MODE_PRIVATE).edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply()
             }
-        }
-        LaunchedEffect(Unit) {
-            val last = getSharedPreferences("island_prefs", MODE_PRIVATE).getLong("lastUpdateCheck", 0L)
-            if (sUpd.updateCheck && System.currentTimeMillis() - last > 6 * 3_600_000L) runCheck()
         }
         val found = upd as? UpdateCheck.Result.Newer
         if (found != null) {
@@ -1487,7 +1494,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        ToggleRow("Beim Öffnen nach Updates suchen", sUpd.updateCheck) { c -> IslandBus.updateSettings(ctx) { it.copy(updateCheck = c) } }
+        ToggleRow("Beim Start nach Updates suchen", sUpd.updateCheck) { c -> IslandBus.updateSettings(ctx) { it.copy(updateCheck = c) } }
 
         SectionLabel("SETUP")
         StepRow("01", "Über anderen Apps anzeigen", overlayOk) {
@@ -1531,6 +1538,13 @@ class MainActivity : ComponentActivity() {
         }
 
         val sv by IslandBus.settings.collectAsState()
+        FoldCard("HINTERGRUND", false, sv.keepAlive) {
+            ToggleRow("Im Hintergrund aktiv halten (stille Benachrichtigung)", sv.keepAlive) { c ->
+                edit { it.copy(keepAlive = c) }
+                if (c) KeepAliveService.start(ctx) else KeepAliveService.stop(ctx)
+            }
+        }
+
         FoldCard("SPARMODUS", false, sv.powerSaver != 0) {
             Text(
                 "Spart Akku: keine Dauer-Animationen (Equalizer, Puls), Zustände werden seltener geprüft. Bei ausgeschaltetem Bildschirm pausiert die Prüfung immer.",
@@ -1889,13 +1903,6 @@ class MainActivity : ComponentActivity() {
                 "Im Energiesparmodus ist das Leuchten aus.",
                 color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
             )
-        }
-
-        FoldCard("HINTERGRUND", false, s.keepAlive) {
-            ToggleRow("Im Hintergrund aktiv halten (stille Benachrichtigung)", s.keepAlive) { c ->
-                edit { it.copy(keepAlive = c) }
-                if (c) KeepAliveService.start(ctx) else KeepAliveService.stop(ctx)
-            }
         }
 
         FoldCard("MUSIK", false) {
@@ -3649,6 +3656,12 @@ private fun GradientBar(label: String, brush: Brush, fraction: Float, thumb: Col
 }
 
 
+/** Ergebnis der Update-Suche, geteilt zwischen App-Start und Einstellungs-Seite. */
+private object UpdateState {
+    var result by mutableStateOf<UpdateCheck.Result?>(null)
+    var busy by mutableStateOf(false)
+}
+
 class NavItem(val label: String, val glyph: @Composable (Color) -> Unit)
 
 /**
@@ -3656,7 +3669,7 @@ class NavItem(val label: String, val glyph: @Composable (Color) -> Unit)
  * ist ausgefüllt (hell auf dunkel) und zeigt ihren Namen in Monospace, die anderen nur das Symbol.
  */
 @Composable
-private fun NothingNavBar(selected: Int, gearSelected: Boolean, onGear: () -> Unit, items: List<NavItem>, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+private fun NothingNavBar(selected: Int, gearSelected: Boolean, gearBadge: Boolean, onGear: () -> Unit, items: List<NavItem>, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -3703,14 +3716,20 @@ private fun NothingNavBar(selected: Int, gearSelected: Boolean, onGear: () -> Un
         }
         val gbg by animateColorAsState(if (gearSelected) Color.White else Color(0xFF1A1A1A), tween(250), label = "gearBg")
         val gfg by animateColorAsState(if (gearSelected) Color.Black else Muted, tween(250), label = "gearFg")
-        Box(
-            Modifier.size(60.dp)
-                .clip(CircleShape)
-                .background(gbg)
-                .border(1.dp, CardBorder, CircleShape)
-                .clickable { onGear() },
-            contentAlignment = Alignment.Center,
-        ) { GearGlyph(gfg) }
+        Box(Modifier.size(60.dp)) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clip(CircleShape)
+                    .background(gbg)
+                    .border(1.dp, CardBorder, CircleShape)
+                    .clickable { onGear() },
+                contentAlignment = Alignment.Center,
+            ) { GearGlyph(gfg) }
+            if (gearBadge) Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(12.dp)
+                    .clip(CircleShape).background(Color(0xFFD71921)).border(2.dp, Color.Black, CircleShape),
+            )
+        }
     }
 }
 
