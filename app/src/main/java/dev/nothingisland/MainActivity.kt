@@ -1497,19 +1497,21 @@ class MainActivity : ComponentActivity() {
         ToggleRow("Beim Start nach Updates suchen", sUpd.updateCheck) { c -> IslandBus.updateSettings(ctx) { it.copy(updateCheck = c) } }
 
         SectionLabel("SETUP")
-        StepRow("01", "Über anderen Apps anzeigen", overlayOk) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        val svk by IslandBus.settings.collectAsState()
+        ToggleRow("Im Hintergrund aktiv halten (stille Benachrichtigung)", svk.keepAlive) { c ->
+            edit { it.copy(keepAlive = c) }
+            if (c) KeepAliveService.start(ctx) else KeepAliveService.stop(ctx)
         }
-        Spacer(Modifier.height(12.dp))
-        StepRow("02", "Zugriff auf Benachrichtigungen", listenerOk) {
+        Spacer(Modifier.height(8.dp))
+        StepRow("01", "Zugriff auf Benachrichtigungen", listenerOk) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         Spacer(Modifier.height(12.dp))
-        StepRow("03", "Über der Statusleiste anzeigen (Barrierefreiheit)", a11yOk) {
+        StepRow("02", "Über der Statusleiste anzeigen (Barrierefreiheit)", a11yOk) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         Spacer(Modifier.height(12.dp))
-        StepRow("04", "Im Hintergrund aktiv lassen (Akku-Optimierung aus)", batteryOk) {
+        StepRow("03", "Im Hintergrund aktiv lassen (Akku-Optimierung aus)", batteryOk) {
             runCatching {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             }.onFailure {
@@ -1518,33 +1520,26 @@ class MainActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT >= 31) {
             Spacer(Modifier.height(12.dp))
-            StepRow("05", "Bluetooth-Namen lesen (Kopfhörer-Anzeige)", btOk) {
+            StepRow("04", "Bluetooth-Namen lesen (Kopfhörer-Anzeige)", btOk) {
                 btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
             }
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "03 legt die Island über die Symbole oben und hält die App zuverlässig im Hintergrund am Leben. Die App liest dabei keine Bildschirminhalte. Falls Android die Option ausgraut: Einstellungen > Apps > Nothing Island > ⋮ > „Eingeschränkte Einstellungen zulassen“.",
+            "02 legt die Island über die Symbole oben und hält die App zuverlässig im Hintergrund am Leben. Die App liest dabei keine Bildschirminhalte. Falls Android die Option ausgraut: Einstellungen > Apps > Nothing Island > ⋮ > „Eingeschränkte Einstellungen zulassen“.",
             color = Muted,
             fontSize = 12.sp,
         )
         if (A11yGuard.isWanted(ctx) && !a11yOk) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Android hat die Barrierefreiheit für Nothing Island ausgeschaltet (das passiert, wenn die App beendet wird). Schalte sie bei 03 wieder ein. Damit die App das künftig selbst macht, einmalig am PC: adb shell pm grant dev.nothingisland android.permission.WRITE_SECURE_SETTINGS",
+                "Android hat die Barrierefreiheit für Nothing Island ausgeschaltet (das passiert, wenn die App beendet wird). Schalte sie bei 02 wieder ein. Damit die App das künftig selbst macht, einmalig am PC: adb shell pm grant dev.nothingisland android.permission.WRITE_SECURE_SETTINGS",
                 color = AppAccent,
                 fontSize = 12.sp,
             )
         }
 
         val sv by IslandBus.settings.collectAsState()
-        FoldCard("HINTERGRUND", false, sv.keepAlive) {
-            ToggleRow("Im Hintergrund aktiv halten (stille Benachrichtigung)", sv.keepAlive) { c ->
-                edit { it.copy(keepAlive = c) }
-                if (c) KeepAliveService.start(ctx) else KeepAliveService.stop(ctx)
-            }
-        }
-
         FoldCard("SPARMODUS", false, sv.powerSaver != 0) {
             Text(
                 "Spart Akku: keine Dauer-Animationen (Equalizer, Puls), Zustände werden seltener geprüft. Bei ausgeschaltetem Bildschirm pausiert die Prüfung immer.",
@@ -1574,6 +1569,35 @@ class MainActivity : ComponentActivity() {
                 ToggleRow("Pulsierender LIVE-Punkt", sv.lpPulse) { c -> edit { it.copy(lpPulse = c) } }
                 ToggleRow("Wellige Fortschrittsbalken (sonst gerade Linie)", sv.lpBar) { c -> edit { it.copy(lpBar = c) } }
             }
+        }
+
+        FoldCard("HAPTIK", false, sv.haptics) {
+            ToggleRow("Kurz vibrieren beim Aufklappen", sv.haptics) { c ->
+                edit { it.copy(haptics = c) }
+                if (c) QuickActions.hapticPlay(ctx, sv.hapticStyle, sv.hapticMs, sv.hapticAmp)
+            }
+            Text("Art der Vibration", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "FEIN", 1 to "SANFT", 2 to "KLICK", 3 to "DOPPELT", 4 to "FREI").forEach { (k, n) ->
+                    Chip(n, sv.hapticStyle == k) {
+                        edit { it.copy(hapticStyle = k) }
+                        QuickActions.hapticPlay(ctx, k, sv.hapticMs, sv.hapticAmp)
+                    }
+                }
+            }
+            SettingSlider("Stärke", "${(sv.hapticAmp * 100f / 255f).roundToInt()} %", sv.hapticAmp.toFloat(), 10f..255f) { v ->
+                edit { it.copy(hapticAmp = v.roundToInt()) }
+            }
+            if (sv.hapticStyle == 4) {
+                SettingSlider("Dauer", "${sv.hapticMs} ms", sv.hapticMs.toFloat(), 5f..120f) { v ->
+                    edit { it.copy(hapticMs = v.roundToInt()) }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            PillButton("AUSPROBIEREN", filled = false, modifier = Modifier.fillMaxWidth()) {
+                QuickActions.hapticPlay(ctx, sv.hapticStyle, sv.hapticMs, sv.hapticAmp)
+            }
+            Spacer(Modifier.height(8.dp))
         }
 
         FoldCard("TESTEN", false) {
@@ -1967,35 +1991,6 @@ class MainActivity : ComponentActivity() {
                 color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp),
             )
             PillButton("ALLE STUMMSCHALTUNGEN AUFHEBEN", filled = false, modifier = Modifier.fillMaxWidth()) { IslandBus.clearMutes() }
-            Spacer(Modifier.height(8.dp))
-        }
-
-        FoldCard("HAPTIK", false, s.haptics) {
-            ToggleRow("Kurz vibrieren beim Aufklappen", s.haptics) { c ->
-                edit { it.copy(haptics = c) }
-                if (c) QuickActions.hapticPlay(ctx, s.hapticStyle, s.hapticMs, s.hapticAmp)
-            }
-            Text("Art der Vibration", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "FEIN", 1 to "SANFT", 2 to "KLICK", 3 to "DOPPELT", 4 to "FREI").forEach { (k, n) ->
-                    Chip(n, s.hapticStyle == k) {
-                        edit { it.copy(hapticStyle = k) }
-                        QuickActions.hapticPlay(ctx, k, s.hapticMs, s.hapticAmp)
-                    }
-                }
-            }
-            SettingSlider("Stärke", "${(s.hapticAmp * 100f / 255f).roundToInt()} %", s.hapticAmp.toFloat(), 10f..255f) { v ->
-                edit { it.copy(hapticAmp = v.roundToInt()) }
-            }
-            if (s.hapticStyle == 4) {
-                SettingSlider("Dauer", "${s.hapticMs} ms", s.hapticMs.toFloat(), 5f..120f) { v ->
-                    edit { it.copy(hapticMs = v.roundToInt()) }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            PillButton("AUSPROBIEREN", filled = false, modifier = Modifier.fillMaxWidth()) {
-                QuickActions.hapticPlay(ctx, s.hapticStyle, s.hapticMs, s.hapticAmp)
-            }
             Spacer(Modifier.height(8.dp))
         }
 
