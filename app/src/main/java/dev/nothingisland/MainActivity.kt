@@ -62,6 +62,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -112,6 +113,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.animateDpAsState
@@ -153,6 +157,29 @@ private object SettingsNav {
 }
 
 private val LocalFoldName = compositionLocalOf { "" }
+/** Zeigt von den Aufklapp-Karten nur die genannten (null = alle). So teilt sich FUNKTION in Bereiche auf. */
+private val LocalFoldFilter = compositionLocalOf<Set<String>?> { null }
+
+/** Bereich der Island-Startseite. kind: 0 Layout, 1 Funktionskarten (gefiltert), 2 Design, 3 Apps. */
+private class Sec(val name: String, val sub: String, val kind: Int, val folds: Set<String>?)
+
+private val SECS = listOf(
+    Sec("LAYOUT", "Größe, Position, Form", 0, null),
+    Sec("MELDUNGEN", "Anzeige, Dauer, Status", 1, setOf("ANZEIGE", "MELDUNGEN", "STATUS-ANZEIGEN")),
+    Sec("MEDIEN", "Musik, Training, Leuchten", 1, setOf("MUSIK", "TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)", "ANIMATIONEN", "LEUCHTEN")),
+    Sec("GESTEN", "Ziehen, Tippen, Schnellzugriff", 1, setOf("NACH UNTEN ZIEHEN", "DOPPELT TIPPEN", "APP STUMMSCHALTEN", "SCHNELLZUGRIFF")),
+    Sec("VERBINDUNGEN", "3D-Drucker, Smart Home, Songerkennung", 1, setOf("VERBINDUNGEN")),
+    Sec("DESIGN", "Farben, Look, Animationen", 2, null),
+    Sec("APPS", "Regeln pro App", 3, null),
+)
+
+/** Bereich, in dem ein Sucheintrag liegt. */
+private fun secFor(e: SettingEntry): Int = when (e.tab) {
+    1 -> 0
+    3 -> 5
+    4 -> 6
+    else -> SECS.indexOfFirst { s -> s.folds != null && e.path.firstOrNull()?.let { p -> p in s.folds } == true }.let { if (it < 0) 1 else it }
+}
 
 private fun searchKey(s: String): String = s.lowercase(Locale.GERMAN)
     .replace("ä", "a").replace("ö", "o").replace("ü", "u").replace("ß", "ss")
@@ -312,14 +339,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Tab und Scrollposition liegen außerhalb des key-Blocks, damit ein Theme-Wechsel sie nicht zurücksetzt.
-        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var sec by rememberSaveable { mutableIntStateOf(-1) } // -1 = Startseite mit Kacheln, sonst Bereich in SECS
         var query by rememberSaveable { mutableStateOf("") }
         var searchOpen by rememberSaveable { mutableStateOf(false) }
         var page by rememberSaveable { mutableIntStateOf(0) } // 0 Island, 1 Kreismenü
         var ptab by rememberSaveable { mutableIntStateOf(0) }
         val scroll = rememberScrollState()
+        val hscroll = rememberScrollState()
         val pscroll = rememberScrollState()
         val focus = LocalFocusManager.current
+        BackHandler(enabled = page == 0 && sec >= 0 && query.isBlank()) { sec = -1 }
         // Der Suchauftrag gilt nur kurz (Karten aufklappen, hinscrollen, aufleuchten), danach verschwindet er.
         val navReq = SettingsNav.req
         LaunchedEffect(navReq?.id) {
@@ -340,26 +369,39 @@ class MainActivity : ComponentActivity() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    AnimatedContent(
-                        targetState = page,
-                        modifier = Modifier.weight(1f),
-                        transitionSpec = {
-                            val dir = if (targetState > initialState) 1 else -1
-                            ContentTransform(
-                                targetContentEnter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 420f)) { it / 2 * dir } + fadeIn(tween(220, delayMillis = 60)),
-                                initialContentExit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 2 * dir } + fadeOut(tween(120)),
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        AnimatedVisibility(
+                            visible = page == 0 && sec >= 0,
+                            enter = fadeIn(tween(200)) + expandHorizontally(spring(dampingRatio = 0.8f, stiffness = 420f)),
+                            exit = fadeOut(tween(120)) + shrinkHorizontally(tween(180)),
+                        ) {
+                            Row {
+                                HeaderIconButton(active = false, onClick = { sec = -1 }) { c -> BackGlyph(c) }
+                                Spacer(Modifier.width(12.dp))
+                            }
+                        }
+                        AnimatedContent(
+                            targetState = if (page == 0 && sec >= 0) 10 + sec else page,
+                            modifier = Modifier.weight(1f),
+                            transitionSpec = {
+                                val dir = if (targetState > initialState) 1 else -1
+                                ContentTransform(
+                                    targetContentEnter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 420f)) { it / 2 * dir } + fadeIn(tween(220, delayMillis = 60)),
+                                    initialContentExit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 2 * dir } + fadeOut(tween(120)),
+                                )
+                            },
+                            label = "title",
+                        ) { p ->
+                            Text(
+                                when { p >= 10 -> SECS[p - 10].name; p == 0 -> "NOTHING ISLAND"; p == 1 -> "KREISMENÜ"; else -> "EINSTELLUNGEN" },
+                                color = Color.White,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                letterSpacing = 3.sp,
+                                maxLines = 1,
                             )
-                        },
-                        label = "title",
-                    ) { p ->
-                        Text(
-                            when (p) { 0 -> "NOTHING ISLAND"; 1 -> "KREISMENÜ"; else -> "EINSTELLUNGEN" },
-                            color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            letterSpacing = 3.sp,
-                        )
+                        }
                     }
                     if (page == 0) HeaderIconButton(active = searchOpen, onClick = {
                         if (searchOpen) { query = ""; focus.clearFocus() }
@@ -380,7 +422,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 AnimatedVisibility(
-                    visible = page != 2,
+                    visible = page == 1,
                     enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(220, delayMillis = 80)),
                     exit = shrinkVertically(tween(200)) + fadeOut(tween(120)),
                 ) {
@@ -390,15 +432,15 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            val names = if (page == 0) TABS else PIE_TABS
+                            val names = PIE_TABS
                             names.forEachIndexed { i, name ->
-                                Chip(name, (if (page == 0) tab else ptab) == i) { if (page == 0) tab = i else ptab = i }
+                                Chip(name, ptab == i) { ptab = i }
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                LaunchedEffect(tab) { scroll.scrollTo(0) }
+                LaunchedEffect(sec) { scroll.scrollTo(0) }
                 LaunchedEffect(ptab) { pscroll.scrollTo(0) }
                 AnimatedContent(
                     targetState = page,
@@ -439,27 +481,37 @@ class MainActivity : ComponentActivity() {
                 } else if (query.isNotBlank()) {
                     SearchResults(query) { e ->
                         focus.clearFocus()
-                        if (e.tab == 0) page = 2 else { page = 0; tab = e.tab - 1 }
+                        if (e.tab == 0) page = 2 else { page = 0; sec = secFor(e) }
                         query = ""
                         SettingsNav.go(e)
                     }
                 } else
-                // Tabwechsel: Inhalt gleitet in Richtung des neuen Tabs ein und blendet über.
+                // Island-Seite: Startseite mit Kacheln; ein Tipp öffnet den Bereich, der aus der Kachel heraus aufgeht.
                 AnimatedContent(
-                    targetState = tab,
+                    targetState = sec,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
-                        val dir = if (targetState > initialState) 1 else -1
-                        ContentTransform(
-                            targetContentEnter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 380f)) { it / 6 * dir } +
-                                fadeIn(tween(220, delayMillis = 60)),
-                            initialContentExit = slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -it / 8 * dir } +
-                                fadeOut(tween(110)),
-                        )
+                        val opening = initialState < 0 && targetState >= 0
+                        val closing = initialState >= 0 && targetState < 0
+                        if (opening) ContentTransform(
+                            targetContentEnter = fadeIn(tween(240, delayMillis = 60)) +
+                                scaleIn(spring(dampingRatio = 0.85f, stiffness = 380f), initialScale = 0.92f) +
+                                slideInVertically(spring(dampingRatio = 0.85f, stiffness = 380f)) { it / 14 },
+                            initialContentExit = fadeOut(tween(140)) + scaleOut(tween(200), targetScale = 1.04f),
+                        ) else if (closing) ContentTransform(
+                            targetContentEnter = fadeIn(tween(240, delayMillis = 60)) +
+                                scaleIn(spring(dampingRatio = 0.85f, stiffness = 380f), initialScale = 1.04f),
+                            initialContentExit = fadeOut(tween(160)) + scaleOut(tween(220), targetScale = 0.92f),
+                        ) else ContentTransform(fadeIn(tween(200, delayMillis = 60)), fadeOut(tween(120)))
                     },
-                    label = "tab",
+                    label = "sec",
                 ) { t ->
-                    if (t == 3) {
+                    if (t < 0) {
+                        Column(Modifier.fillMaxSize().verticalScroll(hscroll).padding(horizontal = 24.dp)) {
+                            HomeTab(s) { sec = it }
+                            Spacer(Modifier.height(48.dp))
+                        }
+                    } else if (SECS[t].kind == 3) {
                         AppRulesTab(s)
                     } else {
                         Column(
@@ -468,9 +520,9 @@ class MainActivity : ComponentActivity() {
                                 .verticalScroll(scroll)
                                 .padding(horizontal = 24.dp),
                         ) {
-                            when (t) {
+                            when (SECS[t].kind) {
                                 0 -> LayoutTab(s)
-                                1 -> FunctionTab(s)
+                                1 -> CompositionLocalProvider(LocalFoldFilter provides SECS[t].folds) { FunctionTab(s) }
                                 else -> DesignTab(s)
                             }
                             Spacer(Modifier.height(48.dp))
@@ -489,7 +541,7 @@ class MainActivity : ComponentActivity() {
                     NavItem("Island") { c -> IslandGlyph(c) },
                     NavItem("Kreismenü") { c -> PieGlyph(c) },
                 ),
-            ) { i -> focus.clearFocus(); page = i }
+            ) { i -> focus.clearFocus(); if (i == 0 && page == 0) sec = -1; page = i }
             }
         }
     }
@@ -3240,6 +3292,8 @@ private fun MiniButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 /** Aufklappbarer Bereich: Titel und Inhalt liegen immer in einem Rahmen, der beim Öffnen weich größer wird. */
 @Composable
 private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true, content: @Composable () -> Unit) {
+    val foldFilter = LocalFoldFilter.current
+    if (foldFilter != null && text !in foldFilter) return
     var open by rememberSaveable(text) { mutableStateOf(defaultOpen) }
     val bring = remember { BringIntoViewRequester() }
     val nav = SettingsNav.req
@@ -3736,6 +3790,148 @@ private fun Reveal(index: Int, content: @Composable () -> Unit) {
     LaunchedEffect(Unit) { delay(70L + 55L * index); shown = true }
     val a by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.85f, stiffness = 260f), label = "reveal")
     Box(Modifier.graphicsLayer { alpha = a.coerceIn(0f, 1f); translationY = (1f - a) * 36.dp.toPx() }) { content() }
+}
+
+@Composable
+private fun BackGlyph(color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val w = size.minDimension
+        val sw = w * 0.11f
+        drawLine(color, Offset(w * 0.62f, w * 0.2f), Offset(w * 0.32f, w * 0.5f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.32f, w * 0.5f), Offset(w * 0.62f, w * 0.8f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+/** Kleines Symbol je Bereich der Startseite (aus einfachen Formen gezeichnet). */
+@Composable
+private fun SecGlyph(index: Int, color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.minDimension
+        val sw = w * 0.1f
+        val st = Stroke(sw, cap = StrokeCap.Round)
+        when (index) {
+            0 -> { // Layout: Bildschirm mit Pille
+                drawRoundRect(color, Offset(w * 0.18f, w * 0.06f), Size(w * 0.64f, w * 0.88f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = st)
+                drawRoundRect(color, Offset(w * 0.36f, w * 0.18f), Size(w * 0.28f, w * 0.1f), androidx.compose.ui.geometry.CornerRadius(w * 0.05f))
+            }
+            1 -> { // Meldungen: Kreis mit Punkt
+                drawCircle(color, w * 0.36f, Offset(w * 0.46f, w * 0.54f), style = st)
+                drawCircle(color, w * 0.14f, Offset(w * 0.82f, w * 0.2f))
+            }
+            2 -> { // Medien: Play
+                val pa = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.28f, w * 0.14f); lineTo(w * 0.84f, w * 0.5f); lineTo(w * 0.28f, w * 0.86f); close()
+                }
+                drawPath(pa, color, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            3 -> { // Gesten: Strich nach unten
+                drawLine(color, Offset(w * 0.5f, w * 0.1f), Offset(w * 0.5f, w * 0.84f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.24f, w * 0.58f), Offset(w * 0.5f, w * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.76f, w * 0.58f), Offset(w * 0.5f, w * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            4 -> { // Verbindungen: zwei Punkte mit Linie
+                drawLine(color, Offset(w * 0.24f, w * 0.7f), Offset(w * 0.76f, w * 0.3f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawCircle(color, w * 0.17f, Offset(w * 0.24f, w * 0.7f))
+                drawCircle(color, w * 0.17f, Offset(w * 0.76f, w * 0.3f))
+            }
+            5 -> { // Design: halb gefüllter Kreis
+                drawCircle(color, w * 0.38f, Offset(w * 0.5f, w * 0.5f), style = st)
+                drawArc(color, 90f, 180f, true, Offset(w * 0.12f, w * 0.12f), Size(w * 0.76f, w * 0.76f))
+            }
+            else -> { // Apps: 2x2 Raster
+                val c = w * 0.1f
+                for (ix in 0..1) for (iy in 0..1) drawRoundRect(
+                    color, Offset(w * (0.12f + 0.42f * ix), w * (0.12f + 0.42f * iy)), Size(w * 0.34f, w * 0.34f),
+                    androidx.compose.ui.geometry.CornerRadius(c), style = st,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val down by androidx.compose.foundation.interaction.collectIsPressedAsState(src)
+    val sc by animateFloatAsState(if (down) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "tileSc")
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        modifier = modifier
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .clip(shape)
+            .background(Color(0xFF101010))
+            .border(1.dp, if (down) AppAccent.copy(alpha = 0.6f) else CardBorder, shape)
+            .clickable(interactionSource = src, indication = null, onClick = onClick)
+            .heightIn(min = 120.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(AppAccent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            SecGlyph(index, AppAccent)
+        }
+        Column {
+            Text(sec.name, color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp, maxLines = 1)
+            Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun HomeHero(s: IslandSettings) {
+    val shape = RoundedCornerShape(28.dp)
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "heroDot").animateFloat(
+        0.35f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1100), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "heroPulse",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.16f), Color(0xFF0D0D0D))))
+            .border(1.dp, CardBorder, shape)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.width(150.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
+                .border(1.dp, AppAccent.copy(alpha = if (s.islandOn) 0.55f else 0.15f), RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Box(Modifier.padding(end = 14.dp).size(9.dp).clip(CircleShape).background(AppAccent.copy(alpha = if (s.islandOn) pulse else 0.2f)))
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (s.islandOn) "ISLAND AKTIV" else "ISLAND AUS",
+            color = if (s.islandOn) AppAccent else Muted,
+            fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 3.sp,
+        )
+        Text("Teste live auf deiner echten Island", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("MELDUNG", filled = false, modifier = Modifier.weight(1f)) { IslandBus.post(previewAlert()) }
+            PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoMusic()) }
+            PillButton("TIMER", filled = false, modifier = Modifier.weight(1f)) {
+                val left = 5 * 60_000L
+                IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTab(s: IslandSettings, onOpen: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Reveal(0) { HomeHero(s) }
+        Spacer(Modifier.height(18.dp))
+        SECS.chunked(2).forEachIndexed { r, row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEachIndexed { c, sec ->
+                    val i = r * 2 + c
+                    Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(i, sec, Modifier.fillMaxWidth()) { onOpen(i) } } }
+                }
+            }
+        }
+    }
 }
 
 @Composable
