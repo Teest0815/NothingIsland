@@ -136,9 +136,9 @@ private fun Phone(t: Float, caption: String = "", content: @Composable BoxScope.
     Box(Modifier.size(260.dp, 330.dp).clip(shape).background(Color(0xFF0C0C0F)).border(1.5.dp, Color(0xFF2B2B31), shape)) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = a }, content = content)
         if (caption.isNotEmpty()) Text(
-            caption, color = Fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.5.sp,
+            caption.lowercase().replaceFirstChar { it.uppercase() }, color = Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
-                .clip(RoundedCornerShape(50)).background(Color(0xFF1E1E23)).padding(horizontal = 16.dp, vertical = 8.dp),
+                .clip(RoundedCornerShape(50)).background(Color(0xFF1E1E23)).padding(horizontal = 16.dp, vertical = 9.dp),
         )
     }
 }
@@ -375,19 +375,59 @@ private fun DemoDone(t: Float) = Phone(t) {
     }
 }
 
+@Composable
+private fun DemoApp(t: Float) = Phone(t, "Island · Kreismenü · Einstellungen") {
+    Box(Modifier.offset(20.dp, 28.dp)) { Bar(96f, 9f, Color(0xFFF2F2F2)) }
+    val pos = listOf(20f to 58f, 134f to 58f, 20f to 142f, 134f to 142f)
+    pos.forEachIndexed { i, (x, y) ->
+        val a = pulse(t, 0.10f + 0.11f * i, 0.17f + 0.11f * i, 0.30f + 0.11f * i)
+        Box(Modifier.offset(x.dp, y.dp).size(106.dp, 76.dp).clip(RoundedCornerShape(18.dp)).background(lerp(Color(0xFF16161A), Color(0xFF30303A), a)))
+    }
+    Box(Modifier.offset(20.dp, 250.dp).size(170.dp, 36.dp).clip(CircleShape).background(Color(0xFF16161A)))
+    val slide = eio(seg(t, 0.55f, 0.72f))
+    Box(Modifier.offset((24f + 80f * slide).dp, 254.dp).size(82.dp, 28.dp).clip(CircleShape).background(Color.White))
+    val g = pulse(t, 0.8f, 0.86f, 0.97f)
+    Box(Modifier.offset(198.dp, 250.dp).size(36.dp).clip(CircleShape).background(lerp(Color(0xFF16161A), Color.White, g)))
+}
+
+@Composable
+private fun DemoPie(t: Float) = Phone(t, "Vom Rand ziehen") {
+    val cx = 252f
+    val cy = 180f
+    val open = seg(t, 0.12f, 0.5f)
+    Box(Modifier.offset((cx - 4f).dp, (cy - 24f).dp).size(4.dp, 48.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF6A6A72)))
+    for (i in 0 until 5) {
+        val ang = (115.0 + i * 32.5) * (PI / 180.0)
+        val s = springy(seg(open, i * 0.12f, i * 0.12f + 0.5f))
+        val x = cx + (84.0 * cos(ang)).toFloat()
+        val y = cy + (84.0 * sin(ang)).toFloat()
+        val hot = if (i == 2) pulse(t, 0.55f, 0.62f, 0.9f) else 0f
+        Box(
+            Modifier.offset((x - 18f).dp, (y - 18f).dp).size(36.dp)
+                .graphicsLayer { scaleX = s; scaleY = s }
+                .clip(RoundedCornerShape(11.dp))
+                .background(lerp(Color(0xFF1E1E24), Color.White, hot)),
+        )
+    }
+    val mv = eio(seg(t, 0.35f, 0.62f))
+    Finger(mix(cx, cx - 84f, mv), cy, seg(t, 0.05f, 0.12f) * (1f - seg(t, 0.85f, 0.92f)), visible(t, 0.04f, 0.96f))
+}
+
 // ------------------------------------------------------------------ Gerüst
 
 private val STEPS = listOf(
+    TutorialStep("Willkommen", "Die App hat drei Bereiche: Island, Kreismenü und Einstellungen. Unten wechselst du, das Zahnrad öffnet die Einstellungen. Auf der Island-Seite öffnest du eine Kachel mit einem Tipp.") { DemoApp(it) },
     TutorialStep("Tippen", "Tippe auf die kleine Pille, um sie aufzuklappen. Noch einmal tippen schließt sie wieder.") { DemoTap(it) },
     TutorialStep("Meldungen", "Zieh eine Meldung nach unten: Sie fliegt zur Kamera und ist als gelesen markiert.") { DemoPullDown(it) },
     TutorialStep("Wegwischen", "Wisch eine große Meldung zur Seite, dann verschwindet sie.") { DemoSwipe(it) },
     TutorialStep("Stapel", "Mehrere Meldungen liegen übereinander. Wisch die oberste weg, die nächste rückt mit Schwung nach.") { DemoStack(it) },
-    TutorialStep("Musik", "Zieh die Pille nach links oder rechts, um den Song zu wechseln. In der großen Ansicht zeigt die Taste TEXT den Songtext.") { DemoMusic(it) },
+    TutorialStep("Musik", "Zieh die Pille nach links oder rechts, um den Song zu wechseln. In der großen Ansicht zeigt die Taste „Text“ den Songtext.") { DemoMusic(it) },
+    TutorialStep("Kreismenü", "Zieh vom Bildschirmrand, um das Kreismenü zu öffnen. Lass auf einer Kachel los, um sie auszulösen. Ordner öffnen sich, wenn du weiter nach außen ziehst. Die Regler am Rand stellen Lautstärke und Helligkeit ein.") { DemoPie(it) },
     TutorialStep("Schnellpanel", "Zeigt die kleine Pille gerade nichts an (nur Punkte), öffnet schon ein einfaches Tippen das Schnellpanel mit Taschenlampe, Song erkennen und mehr.", demo = { DemoPanel(it, false) }),
     TutorialStep("Schnellpanel halten", "Zeigt die Pille etwas an, zum Beispiel Musik oder eine Meldung, halte sie gedrückt. Dann geht das Schnellpanel auf.", demo = { DemoPanel(it, true) }),
-    TutorialStep("Doppeltippen", "Tippe zweimal schnell auf die Pille, um eine Aktion auszulösen. Welche, stellst du unter Funktion ein.") { DemoDoubleTap(it) },
-    TutorialStep("Verbindungen", "Zeig deinen 3D-Druck, Smart-Home-Geräte und erkannte Songs. Einrichten kannst du das unter Funktion → Verbindungen.") { DemoPrinter(it) },
-    TutorialStep("Bereit", "Das war's. Du findest dieses Tutorial jederzeit auf der Startseite.", demo = { DemoDone(it) }),
+    TutorialStep("Doppeltippen", "Tippe zweimal schnell auf die Pille, um eine Aktion auszulösen. Welche, stellst du unter Gesten ein.") { DemoDoubleTap(it) },
+    TutorialStep("Verbindungen", "Zeig deinen 3D-Druck, Smart-Home-Geräte und erkannte Songs. Einrichten kannst du das unter Verbindungen.") { DemoPrinter(it) },
+    TutorialStep("Bereit", "Das war's. Du findest dieses Tutorial jederzeit unter Einstellungen → App.", demo = { DemoDone(it) }),
 )
 
 @Composable
@@ -399,11 +439,11 @@ private fun StepContent(step: TutorialStep) {
             Spacer(Modifier.height(4.dp))
         } else step.demo(t)
         Spacer(Modifier.height(if (step.settings != null) 6.dp else 26.dp))
-        Text(step.title.uppercase(), color = Fg, fontFamily = FontFamily.Monospace, fontSize = 20.sp, letterSpacing = 3.sp)
-        Spacer(Modifier.height(10.dp))
+        Text(step.title, color = Fg, fontFamily = DotoFont, fontSize = 30.sp)
+        Spacer(Modifier.height(12.dp))
         Text(
-            step.body, color = Color(0xFFA0A0A8), fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 32.dp),
+            step.body, color = Color(0xFF9A9AA2), fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 36.dp),
         )
         step.settings?.let { Spacer(Modifier.height(14.dp)); it() }
     }
@@ -476,12 +516,12 @@ fun TutorialDialog(onClose: () -> Unit) {
                 Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
                     if (step == last || STEPS[step].settings != null) {
                         Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(NothingRed).clickable { if (step == last) onClose() else go(step + 1) }
-                                .padding(horizontal = 36.dp, vertical = 14.dp),
-                        ) { Text(if (step == last) "LOS GEHT'S" else "WEITER", color = IslandTheme.onAccent, fontFamily = FontFamily.Monospace, fontSize = 14.sp, letterSpacing = 2.sp) }
+                            Modifier.clip(RoundedCornerShape(50)).background(Color.White).clickable { if (step == last) onClose() else go(step + 1) }
+                                .padding(horizontal = 40.dp, vertical = 15.dp),
+                        ) { Text(if (step == last) "Los geht's" else "Weiter", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
                     } else Text(
                         "Tippen: weiter  ·  links tippen: zurück  ·  halten: Pause",
-                        color = Color(0xFF5E5E66), fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF5E5E66), fontSize = 12.sp,
                     )
                 }
             }
