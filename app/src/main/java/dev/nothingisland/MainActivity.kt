@@ -120,6 +120,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -3046,23 +3048,32 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxWidth()
                 .bounceClick(onClick)
-                .clip(RoundedCornerShape(20.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xFF101010))
+                .border(1.dp, if (done) AppAccent.copy(alpha = 0.4f) else CardBorder, RoundedCornerShape(26.dp))
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(index, color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
             Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            val dot by animateColorAsState(if (done) Color.White else Color(0xFF3A3A3A), tween(300), label = "dot")
-            val pop by animateFloatAsState(if (done) 1f else 0.8f, spring(dampingRatio = 0.35f, stiffness = 400f), label = "pop")
+            val fill by animateColorAsState(if (done) AppAccent else Color.Transparent, tween(300), label = "dot")
+            val pop by animateFloatAsState(if (done) 1f else 0.85f, spring(dampingRatio = 0.35f, stiffness = 400f), label = "pop")
             Box(
                 Modifier
-                    .size(10.dp)
+                    .size(24.dp)
                     .graphicsLayer { scaleX = pop; scaleY = pop }
                     .clip(CircleShape)
-                    .background(dot)
-            )
+                    .background(fill)
+                    .border(1.dp, if (done) AppAccent else Color(0xFF3A3A3A), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (done) Canvas(Modifier.size(12.dp)) {
+                    val w = size.minDimension
+                    drawLine(IslandTheme.onAccent, Offset(w * 0.1f, w * 0.55f), Offset(w * 0.4f, w * 0.85f), strokeWidth = w * 0.16f, cap = StrokeCap.Round)
+                    drawLine(IslandTheme.onAccent, Offset(w * 0.4f, w * 0.85f), Offset(w * 0.95f, w * 0.18f), strokeWidth = w * 0.16f, cap = StrokeCap.Round)
+                }
+            }
         }
     }
 }
@@ -3296,6 +3307,14 @@ private fun MiniButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true, content: @Composable () -> Unit) {
     val foldFilter = LocalFoldFilter.current
     if (foldFilter != null && text !in foldFilter) return
+    if (foldFilter != null && foldFilter.size == 1) {
+        // Bereich mit nur einer Karte: Inhalt direkt zeigen, ohne extra Aufklapp-Karte.
+        Spacer(Modifier.height(6.dp))
+        CompositionLocalProvider(LocalFoldName provides text, LocalFoldFilter provides null) {
+            Column(Modifier.fillMaxWidth()) { content() }
+        }
+        return
+    }
     var open by rememberSaveable(text) { mutableStateOf(defaultOpen) }
     val bring = remember { BringIntoViewRequester() }
     val nav = SettingsNav.req
@@ -3306,13 +3325,15 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
         }
     }
     val rot by animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "chev")
-    val shape = RoundedCornerShape(20.dp)
-    Spacer(Modifier.height(14.dp))
+    val shape = RoundedCornerShape(26.dp)
+    val lineC by animateColorAsState(if (open) AppAccent.copy(alpha = 0.45f) else CardBorder, tween(260), label = "foldLine")
+    Spacer(Modifier.height(12.dp))
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(1.dp, CardBorder, shape)
+            .background(Color(0xFF101010))
+            .border(1.dp, lineC, shape)
             .bringIntoViewRequester(bring)
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 400f)),
     ) {
@@ -3323,9 +3344,11 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(if (enabled) AppAccent else Color(0xFF3A3A3A)))
+            Spacer(Modifier.width(14.dp))
             Text(
                 text,
-                color = if (enabled) AppAccent else Color(0xFF6E6E6E),
+                color = if (enabled) Color.White else Color(0xFF6E6E6E),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 letterSpacing = 2.sp,
@@ -3338,7 +3361,7 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
             enter = fadeIn(tween(220, delayMillis = 40)),
             exit = fadeOut(tween(120)),
         ) {
-            CompositionLocalProvider(LocalFoldName provides text) {
+            CompositionLocalProvider(LocalFoldName provides text, LocalFoldFilter provides null) {
                 Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) { content() }
             }
         }
@@ -3363,8 +3386,9 @@ private fun Card(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xFF101010))
+            .border(1.dp, CardBorder, RoundedCornerShape(26.dp))
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) { content() }
 }
@@ -3500,21 +3524,41 @@ private fun SettingSlider(
     onChange: (Float) -> Unit,
 ) {
     val hl = rowHighlight(label)
+    val frac = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+    val animFrac by animateFloatAsState(frac, spring(dampingRatio = 0.9f, stiffness = 900f), label = "slf")
+    var widthPx by remember { mutableStateOf(1f) }
+    var grab by remember { mutableStateOf(false) }
+    val grabS by animateFloatAsState(if (grab) 1.25f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "slg")
+    fun upd(x: Float) { onChange(range.start + (x / widthPx).coerceIn(0f, 1f) * (range.endInclusive - range.start)) }
     Column(Modifier.fillMaxWidth().then(hl.modifier).padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Text(valueText, color = AppAccent, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
         }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = AppAccent,
-                inactiveTrackColor = CardBorder,
-            ),
-        )
+        Box(
+            Modifier
+                .fillMaxWidth().height(34.dp)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(range) { detectTapGestures(onTap = { upd(it.x) }) }
+                .pointerInput(range) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { grab = true; upd(it.x) },
+                        onDragEnd = { grab = false },
+                        onDragCancel = { grab = false },
+                        onHorizontalDrag = { ch, _ -> ch.consume(); upd(ch.position.x) },
+                    )
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF1C1C1C)))
+            Box(Modifier.fillMaxWidth(animFrac.coerceAtLeast(0.001f)).height(14.dp).clip(RoundedCornerShape(7.dp)).background(AppAccent))
+            Box(
+                Modifier
+                    .offset { IntOffset((animFrac * widthPx - 2.dp.toPx() - animFrac * 4.dp.toPx()).toInt(), 0) }
+                    .graphicsLayer { scaleY = grabS }
+                    .width(4.dp).height(26.dp).clip(RoundedCornerShape(2.dp)).background(Color.White),
+            )
+        }
     }
 }
 
@@ -3525,16 +3569,30 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         modifier = Modifier.fillMaxWidth().then(hl.modifier).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = NothingRed,
-                checkedThumbColor = IslandTheme.onAccent,
-                uncheckedTrackColor = Color(0xFF1A1A1A),
-                uncheckedThumbColor = Color(0xFF777777),
-            ),
+        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        NothingSwitch(checked, onChange)
+    }
+}
+
+/** Schalter im Look des Kreismenüs: runde Spur, Knopf federt hinüber. */
+@Composable
+private fun NothingSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val x by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 520f), label = "swx")
+    val track by animateColorAsState(if (checked) NothingRed else Color(0xFF1C1C1C), tween(200), label = "swt")
+    val knob by animateColorAsState(if (checked) IslandTheme.onAccent else Color(0xFF8A8A8A), tween(200), label = "swk")
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        Modifier
+            .width(52.dp).height(30.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(track)
+            .border(1.dp, if (checked) NothingRed else CardBorder, RoundedCornerShape(15.dp))
+            .clickable(interactionSource = src, indication = null) { onChange(!checked) },
+    ) {
+        Box(
+            Modifier
+                .offset { IntOffset((4.dp + 22.dp * x).roundToPx(), 4.dp.roundToPx()) }
+                .size(22.dp).clip(CircleShape).background(knob),
         )
     }
 }
