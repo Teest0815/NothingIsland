@@ -114,6 +114,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.expandHorizontally
@@ -148,6 +150,12 @@ import kotlin.math.roundToInt
 
 private val CardBorder = Color(0xFF303030)
 private val Surface = Color(0xFF1A1A1A)
+
+/** Fläche mit Tiefe: oben heller, unten dunkler, dazu ein feiner Lichtkante-Rand (oben stärker). */
+private fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifier = this
+    .clip(shape)
+    .background(Brush.verticalGradient(listOf(Color(0xFF2B2B2B), Color(0xFF181818))))
+    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))), shape)
 
 /** Alles-Groß-Texte (Schlüssel der Einstellungen) als normale Überschrift: „NACH UNTEN ZIEHEN“ → „Nach unten ziehen“. */
 private fun nice(s: String): String {
@@ -361,11 +369,13 @@ class MainActivity : ComponentActivity() {
         var searchOpen by rememberSaveable { mutableStateOf(false) }
         var page by rememberSaveable { mutableIntStateOf(0) } // 0 Island, 1 Kreismenü
         var ptab by rememberSaveable { mutableIntStateOf(0) }
+        var openPlugin by rememberSaveable { mutableStateOf<String?>(null) }
         val scroll = rememberScrollState()
         val hscroll = rememberScrollState()
         val pscroll = rememberScrollState()
         val focus = LocalFocusManager.current
         BackHandler(enabled = page == 0 && sec >= 0 && query.isBlank()) { sec = -1 }
+        BackHandler(enabled = page == 3 && openPlugin == null) { page = 0 }
         // Der Suchauftrag gilt nur kurz (Karten aufklappen, hinscrollen, aufleuchten), danach verschwindet er.
         val navReq = SettingsNav.req
         LaunchedEffect(navReq?.id) {
@@ -388,17 +398,17 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         AnimatedVisibility(
-                            visible = page == 0 && sec >= 0,
+                            visible = (page == 0 && sec >= 0) || (page == 3 && openPlugin != null),
                             enter = fadeIn(tween(200)) + expandHorizontally(spring(dampingRatio = 0.8f, stiffness = 420f)),
                             exit = fadeOut(tween(120)) + shrinkHorizontally(tween(180)),
                         ) {
                             Row {
-                                HeaderIconButton(active = false, onClick = { sec = -1 }) { c -> BackGlyph(c) }
+                                HeaderIconButton(active = false, onClick = { if (page == 3) openPlugin = null else sec = -1 }) { c -> BackGlyph(c) }
                                 Spacer(Modifier.width(12.dp))
                             }
                         }
                         AnimatedContent(
-                            targetState = if (page == 0 && sec >= 0) 10 + sec else page,
+                            targetState = when { page == 0 && sec >= 0 -> 10 + sec; page == 3 && openPlugin != null -> 100; else -> page },
                             modifier = Modifier.weight(1f),
                             transitionSpec = {
                                 val dir = if (targetState > initialState) 1 else -1
@@ -410,7 +420,7 @@ class MainActivity : ComponentActivity() {
                             label = "title",
                         ) { p ->
                             Text(
-                                when { p >= 10 -> nice(SECS[p - 10].name); p == 0 -> "Nothing Island"; p == 1 -> "Kreismenü"; else -> "Einstellungen" },
+                                when { p == 100 -> PluginManager.info(openPlugin ?: "")?.name ?: "Plugin"; p == 3 -> "Plugins"; p >= 10 -> nice(SECS[p - 10].name); p == 0 -> "Nothing Island"; p == 1 -> "Kreismenü"; else -> "Einstellungen" },
                                 color = Color.White,
                                 fontFamily = DotoFont,
                                 fontSize = 28.sp,
@@ -422,7 +432,7 @@ class MainActivity : ComponentActivity() {
                         if (searchOpen) { query = ""; focus.clearFocus() }
                         searchOpen = !searchOpen
                     }) { c -> SearchGlyph(c) }
-                    if (page != 2) HeaderIconButton(active = if (page == 0) s.islandOn else s.pieOn, accentFill = true, onClick = {
+                    if (page == 0 || page == 1) HeaderIconButton(active = if (page == 0) s.islandOn else s.pieOn, accentFill = true, onClick = {
                         if (page == 0) edit { it.copy(islandOn = !s.islandOn) } else edit { it.copy(pieOn = !s.pieOn) }
                     }) { c -> PowerGlyph(c) }
                 }
@@ -493,6 +503,13 @@ class MainActivity : ComponentActivity() {
                         ) { pt -> Column(Modifier.fillMaxWidth()) { PieTab(s, pt) } }
                         Spacer(Modifier.height(48.dp))
                     }
+                } else if (pg == 3) {
+                    val op = openPlugin
+                    if (op != null) PluginViewHost(op) { openPlugin = null }
+                    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+                        PluginsPage { openPlugin = it }
+                        Spacer(Modifier.height(48.dp))
+                    }
                 } else if (query.isNotBlank()) {
                     SearchResults(query) { e ->
                         focus.clearFocus()
@@ -547,16 +564,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
             NothingNavBar(
-                selected = if (page == 2) -1 else page,
+                selected = when (page) { 0 -> 0; 1 -> 1; 3 -> 2; else -> -1 },
                 gearSelected = page == 2,
                 gearBadge = UpdateState.result is UpdateCheck.Result.Newer,
-                onGear = { focus.clearFocus(); page = 2 },
+                onGear = { focus.clearFocus(); page = 2; openPlugin = null },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
                 items = listOf(
                     NavItem("Island") { c -> IslandGlyph(c) },
                     NavItem("Kreismenü") { c -> PieGlyph(c) },
+                    NavItem("Plugins") { c -> PluginGlyph(c) },
                 ),
-            ) { i -> focus.clearFocus(); if (i == 0 && page == 0) sec = -1; page = i }
+            ) { i -> focus.clearFocus(); if (i == 0 && page == 0) sec = -1; if (i == 2) { page = 3; openPlugin = null } else page = i }
             }
         }
     }
@@ -3065,8 +3083,7 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxWidth()
                 .bounceClick(onClick)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Surface)
+                .raised(RoundedCornerShape(24.dp))
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -3344,8 +3361,7 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Surface)
+            .raised(shape)
             .bringIntoViewRequester(bring)
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 400f)),
     ) {
@@ -3389,8 +3405,7 @@ private fun Card(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Surface)
+            .raised(RoundedCornerShape(24.dp))
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) { content() }
 }
@@ -3860,7 +3875,7 @@ private fun GroupLabel(text: String, first: Boolean = false) {
 /** Gruppe aus Listenzeilen in einer gemeinsamen abgerundeten Fläche. */
 @Composable
 private fun ListGroup(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Surface)) { content() }
+    Column(Modifier.fillMaxWidth().raised(RoundedCornerShape(24.dp))) { content() }
 }
 
 @Composable
@@ -4021,6 +4036,173 @@ private fun RowGlyph(kind: Int, color: Color) {
 }
 
 @Composable
+private fun PluginGlyph(color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val w = size.minDimension
+        val sw = w * 0.1f
+        drawRoundRect(color, Offset(w * 0.14f, w * 0.3f), Size(w * 0.72f, w * 0.56f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = Stroke(sw, cap = StrokeCap.Round))
+        drawCircle(color, w * 0.13f, Offset(w * 0.5f, w * 0.2f))
+        drawLine(color, Offset(w * 0.5f, w * 0.2f), Offset(w * 0.5f, w * 0.34f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+/** Zeigt die Oberfläche eines geladenen Plugins in der App. */
+@Composable
+private fun PluginViewHost(id: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val entry = remember(id) { PluginManager.entry(ctx, id) }
+    DisposableEffect(id) {
+        PluginManager.closeAction = onClose
+        onDispose { PluginManager.closeAction = null }
+    }
+    if (entry == null) {
+        Column(Modifier.fillMaxSize().padding(24.dp)) {
+            Text("Das Plugin konnte nicht geladen werden.", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text("Installiere es im Plugin-Store neu.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+            PillButton("ZURÜCK", filled = false, modifier = Modifier.fillMaxWidth()) { onClose() }
+        }
+        return
+    }
+    BackHandler { if (!entry.onBack()) onClose() }
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { c -> entry.createView(c) },
+        onRelease = { v -> runCatching { entry.disposeView(v) } },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+/** Plugin-Store: lädt die Plugins aus dem Release und bindet sie in die App ein (keine zweite App). */
+@Composable
+private fun PluginsPage(onOpen: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var release by remember { mutableStateOf<PluginManager.Release?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    var pendingApk by remember { mutableStateOf<java.io.File?>(null) }
+    val rev = PluginManager.rev
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val f = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val out = java.io.File(ctx.cacheDir, "custom-plugin.apk")
+                    ctx.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+                    out
+                }.getOrNull()
+            }
+            if (f == null) android.widget.Toast.makeText(ctx, "Datei konnte nicht gelesen werden.", android.widget.Toast.LENGTH_SHORT).show() else pendingApk = f
+        }
+    }
+    pendingApk?.let { apk ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { apk.delete(); pendingApk = null },
+            title = { Text("Eigenes Plugin hinzufügen?") },
+            text = {
+                Text("Ein Plugin läuft innerhalb dieser App und darf alles, was die App darf (Barrierefreiheit, Internet, Dateien). Füge nur Plugins aus Quellen hinzu, denen du vertraust.")
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    pendingApk = null
+                    scope.launch {
+                        val err = withContext(kotlinx.coroutines.Dispatchers.IO) { PluginManager.installCustom(ctx, apk).also { apk.delete() } }
+                        android.widget.Toast.makeText(ctx, err ?: "Plugin hinzugefügt", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Hinzufügen") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ apk.delete(); pendingApk = null }) { Text("Abbrechen") } },
+        )
+    }
+    fun load() {
+        scope.launch {
+            loading = true; error = null
+            runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { PluginManager.fetchRelease() } }
+                .onSuccess { release = it }
+                .onFailure { error = "Der Store konnte nicht geladen werden (keine Verbindung?)." }
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { PluginManager.loadCustom(ctx); load() }
+    fun install(p: PluginInfo) {
+        val a = release?.assets?.get(p.asset) ?: return
+        scope.launch {
+            busy = p.id; progress = 0f
+            val ok = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val f = PluginManager.download(ctx, a.first, p.asset, a.second) { progress = it }
+                    try { PluginManager.install(ctx, p.id, f) } finally { f.delete() }
+                }.getOrDefault(false)
+            }
+            busy = null
+            if (!ok) android.widget.Toast.makeText(ctx, "Installation fehlgeschlagen.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            "Plugins sind Zusatzfunktionen. Sie werden hier geladen und direkt in Nothing Island eingebunden, es wird keine zweite App installiert.",
+            color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+        )
+        if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = AppAccent, trackColor = CardBorder)
+        error?.let { Text(it, color = AppAccent, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)) }
+        if (PluginManager.restartNeeded) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp).raised(RoundedCornerShape(24.dp)).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Neustart nötig, damit die Änderung wirkt.", color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                PillButton("NEU STARTEN", filled = true) { PluginManager.restart(ctx) }
+            }
+        }
+        PluginManager.all().forEach { p ->
+            val ver = remember(rev, release) { PluginManager.versionOf(ctx, p.id) }
+            val isInstalled = remember(rev) { PluginManager.installed(ctx, p.id) }
+            val avail = release?.assets?.get(p.asset)
+            val latest = release?.build
+            val update = ver != null && latest != null && latest > 0 && ver < latest && avail != null
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().raised(RoundedCornerShape(26.dp)).padding(18.dp)) {
+                Text(p.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    when {
+                        p.custom -> "Eigenes Plugin · installiert"
+                        !isInstalled -> "Nicht installiert"
+                        update -> "Installiert · Update verfügbar"
+                        else -> "Installiert · aktuell"
+                    },
+                    color = if (update) AppAccent else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(p.description, color = Color(0xFFD0D0D0), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp))
+                if (avail != null) Text("%.1f MB".format(avail.second / 1_000_000f), color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                if (busy == p.id) androidx.compose.material3.LinearProgressIndicator(
+                    progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = AppAccent, trackColor = CardBorder,
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!isInstalled) {
+                        if (avail != null && busy == null) PillButton("INSTALLIEREN", filled = true, modifier = Modifier.weight(1f)) { install(p) }
+                    } else {
+                        if (update && busy == null) PillButton("AKTUALISIEREN", filled = true, modifier = Modifier.weight(1f)) { install(p) }
+                        PillButton("ÖFFNEN", filled = !update, modifier = Modifier.weight(1f)) { onOpen(p.id) }
+                        PillButton("ENTFERNEN", filled = false, modifier = Modifier.weight(1f)) { PluginManager.remove(ctx, p.id) }
+                    }
+                }
+                if (avail == null && !loading && error == null && !isInstalled && !p.custom) {
+                    Text("In der neuesten Version ist dieses Plugin nicht enthalten.", color = AppAccent, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        PillButton("EIGENES PLUGIN HINZUFÜGEN (APK) …", filled = false, modifier = Modifier.fillMaxWidth()) {
+            picker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
+        }
+        Text("Plugins brauchen die gleiche Signatur wie die App. Eigene Plugins werden vor dem Hinzufügen mit einer Warnung bestätigt.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+    }
+}
+
+@Composable
 private fun BackGlyph(color: Color) {
     Canvas(Modifier.size(20.dp)) {
         val w = size.minDimension
@@ -4086,17 +4268,19 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Un
     Column(
         modifier = modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
-            .clip(shape)
-            .background(Surface)
-            .border(1.dp, if (down) AppAccent.copy(alpha = 0.6f) else CardBorder, shape)
+            .raised(shape)
+            .then(if (down) Modifier.border(1.dp, AppAccent.copy(alpha = 0.7f), shape) else Modifier)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
             .heightIn(min = 120.dp)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Box(Modifier.size(42.dp).clip(CircleShape).background(AppAccent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            SecGlyph(index, AppAccent)
-        }
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.34f), AppAccent.copy(alpha = 0.10f))))
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f))), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { SecGlyph(index, Color.White) }
         Column {
             Text(sec.name, color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp, maxLines = 1)
             Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
@@ -4116,8 +4300,8 @@ private fun HomeHero(s: IslandSettings) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.16f), Color(0xFF0D0D0D))))
-            .border(1.dp, CardBorder, shape)
+            .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.26f), Color(0xFF161616))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f))), shape)
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

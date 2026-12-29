@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "NothingIsland"
-include(":app")
+include(":app", ":plugin-api", ":plugin-essential")

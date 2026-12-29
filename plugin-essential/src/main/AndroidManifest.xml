@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Diese APK wird nie installiert. Die App lädt ihren Code (siehe PluginManager). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Essential-Taste">
+        <meta-data android:name="nothingisland.plugin.entry" android:value="dev.nothingisland.plugin.essential.Entry" />
+        <meta-data android:name="nothingisland.plugin.name" android:value="Essential-Taste" />
+        <meta-data android:name="nothingisland.plugin.description" android:value="Belegt die Essential-Taste des Nothing Phone neu: Tippen, Doppeltippen und Halten starten Funktionen der Island, Apps oder Systemfunktionen." />
+    </application>
+</manifest>

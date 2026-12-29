@@ -25,12 +25,16 @@ class IslandAccessibilityService : AccessibilityService() {
         IslandBus.a11yService = this
         A11yGuard.markWanted(this, true)
         KeepAliveService.start(this)
+        runCatching { PluginManager.loadAll(this) }
         val h = OverlayHost(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, scope)
         host = h
         if (h.show()) IslandBus.setAccessibilityOverlay(true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    /** Tasten (z. B. die Essential-Taste) gehen zuerst an die geladenen Plugins; true = verbraucht. */
+    override fun onKeyEvent(event: android.view.KeyEvent): Boolean = PluginManager.dispatchKey(event)
 
     override fun onInterrupt() = Unit
 

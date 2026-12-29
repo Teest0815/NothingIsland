@@ -17,3 +17,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Plugin-Schnittstelle: wird von nachgeladenen Plugins aufgerufen, darf nicht entfernt oder umbenannt werden
+-keep class dev.nothingisland.pluginapi.** { *; }
+-keep class * implements dev.nothingisland.pluginapi.HostApi { *; }
