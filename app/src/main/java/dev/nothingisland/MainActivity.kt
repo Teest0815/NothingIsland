@@ -146,8 +146,8 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val CardBorder = Color(0xFF222222)
-private val Surface = Color(0xFF0F0F0F)
+private val CardBorder = Color(0xFF303030)
+private val Surface = Color(0xFF1A1A1A)
 
 /** Alles-Groß-Texte (Schlüssel der Einstellungen) als normale Überschrift: „NACH UNTEN ZIEHEN“ → „Nach unten ziehen“. */
 private fun nice(s: String): String {
@@ -160,7 +160,7 @@ private fun nice(s: String): String {
     }
     return sb.toString()
 }
-private val Muted = Color(0xFF9A9A9A)
+private val Muted = Color(0xFFB4B4B4)
 /** Akzentfarbe als Schrift auf dem dunklen App-Hintergrund (bei dunklem Akzent aufgehellt). */
 private val AppAccent: Color get() = IslandTheme.accentOn(Color.Black)
 
@@ -1566,7 +1566,12 @@ class MainActivity : ComponentActivity() {
 
         GroupLabel("EINRICHTUNG")
         ListGroup {
-            ListRow(12, "Im Hintergrund aktiv halten", "Stille Benachrichtigung hält die App am Leben", divider = false,
+            if (!overlayOk) {
+                ListRow(4, "Über anderen Apps anzeigen", "Fehlt: Notiz und Antworten können nicht öffnen", divider = false, onClick = {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }) { SetupMark(false) }
+            }
+            ListRow(12, "Im Hintergrund aktiv halten", "Stille Benachrichtigung hält die App am Leben", divider = !overlayOk,
                 hlLabel = "Im Hintergrund aktiv halten (stille Benachrichtigung)") {
                 NothingSwitch(sv.keepAlive) { c ->
                     edit { it.copy(keepAlive = c) }
@@ -3353,7 +3358,7 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
         ) {
             Text(
                 nice(text),
-                color = if (enabled) Color.White else Color(0xFF6E6E6E),
+                color = if (enabled) Color.White else Color(0xFF8E8E8E),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
@@ -3375,7 +3380,7 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
 @Composable
 private fun SectionLabel(text: String) {
     Spacer(Modifier.height(30.dp))
-    Text(nice(text), color = Color(0xFF7A7A7A), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
+    Text(nice(text), color = Color(0xFFA8A8A8), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
     Spacer(Modifier.height(10.dp))
 }
 
@@ -3547,7 +3552,7 @@ private fun SettingSlider(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF1C1C1C)))
+            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF2E2E2E)))
             Box(Modifier.fillMaxWidth(animFrac.coerceAtLeast(0.001f)).height(14.dp).clip(RoundedCornerShape(7.dp)).background(AppAccent))
             Box(
                 Modifier
@@ -3575,8 +3580,8 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun NothingSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val x by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 520f), label = "swx")
-    val track by animateColorAsState(if (checked) NothingRed else Color(0xFF1C1C1C), tween(200), label = "swt")
-    val knob by animateColorAsState(if (checked) IslandTheme.onAccent else Color(0xFF8A8A8A), tween(200), label = "swk")
+    val track by animateColorAsState(if (checked) NothingRed else Color(0xFF2E2E2E), tween(200), label = "swt")
+    val knob by animateColorAsState(if (checked) IslandTheme.onAccent else Color(0xFFB8B8B8), tween(200), label = "swk")
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         Modifier
@@ -3849,7 +3854,7 @@ private fun Reveal(index: Int, content: @Composable () -> Unit) {
 @Composable
 private fun GroupLabel(text: String, first: Boolean = false) {
     Spacer(Modifier.height(if (first) 8.dp else 28.dp))
-    Text(nice(text), color = Color(0xFF7A7A7A), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
+    Text(nice(text), color = Color(0xFFA8A8A8), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
 }
 
 /** Gruppe aus Listenzeilen in einer gemeinsamen abgerundeten Fläche. */
@@ -3874,7 +3879,7 @@ private fun CheckMark(size: androidx.compose.ui.unit.Dp, color: Color) {
 @Composable
 private fun SetupMark(done: Boolean) {
     if (done) {
-        CheckMark(16.dp, Color(0xFFB5B5B5))
+        CheckMark(16.dp, Color(0xFFD8D8D8))
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Einrichten", color = AppAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -3898,7 +3903,7 @@ private fun ListRow(
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by src.collectIsPressedAsState()
     Column(Modifier.fillMaxWidth().then(hl.modifier)) {
-        if (divider) Box(Modifier.padding(start = 58.dp).fillMaxWidth().height(1.dp).background(Color(0xFF1B1B1B)))
+        if (divider) Box(Modifier.padding(start = 58.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2E2E2E)))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -3907,7 +3912,7 @@ private fun ListRow(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { RowGlyph(glyph, Color(0xFF9A9A9A)) }
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { RowGlyph(glyph, Color(0xFFC8C8C8)) }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = Color.White, fontSize = 15.sp)
@@ -4025,56 +4030,119 @@ private fun BackGlyph(color: Color) {
     }
 }
 
+/** Kleines Symbol je Bereich der Startseite (aus einfachen Formen gezeichnet). */
 @Composable
-private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Unit) {
-    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val down by src.collectIsPressedAsState()
-    val sc by animateFloatAsState(if (down) 0.97f else 1f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "tileSc")
-    val bg by animateColorAsState(if (down) Color(0xFF181818) else Surface, tween(160), label = "tileBg")
-    Column(
-        modifier = modifier
-            .graphicsLayer { scaleX = sc; scaleY = sc }
-            .clip(RoundedCornerShape(24.dp))
-            .background(bg)
-            .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .heightIn(min = 132.dp)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(String.format("%02d", index + 1), color = Color(0xFF5A5A5A), fontFamily = DotoFont, fontSize = 24.sp)
-        Column {
-            Text(nice(sec.name), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            Text(sec.sub, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 3.dp))
+private fun SecGlyph(index: Int, color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.minDimension
+        val sw = w * 0.1f
+        val st = Stroke(sw, cap = StrokeCap.Round)
+        when (index) {
+            0 -> { // Layout: Bildschirm mit Pille
+                drawRoundRect(color, Offset(w * 0.18f, w * 0.06f), Size(w * 0.64f, w * 0.88f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = st)
+                drawRoundRect(color, Offset(w * 0.36f, w * 0.18f), Size(w * 0.28f, w * 0.1f), androidx.compose.ui.geometry.CornerRadius(w * 0.05f))
+            }
+            1 -> { // Meldungen: Kreis mit Punkt
+                drawCircle(color, w * 0.36f, Offset(w * 0.46f, w * 0.54f), style = st)
+                drawCircle(color, w * 0.14f, Offset(w * 0.82f, w * 0.2f))
+            }
+            2 -> { // Medien: Play
+                val pa = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.28f, w * 0.14f); lineTo(w * 0.84f, w * 0.5f); lineTo(w * 0.28f, w * 0.86f); close()
+                }
+                drawPath(pa, color, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            3 -> { // Gesten: Strich nach unten
+                drawLine(color, Offset(w * 0.5f, w * 0.1f), Offset(w * 0.5f, w * 0.84f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.24f, w * 0.58f), Offset(w * 0.5f, w * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.76f, w * 0.58f), Offset(w * 0.5f, w * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            4 -> { // Verbindungen: zwei Punkte mit Linie
+                drawLine(color, Offset(w * 0.24f, w * 0.7f), Offset(w * 0.76f, w * 0.3f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawCircle(color, w * 0.17f, Offset(w * 0.24f, w * 0.7f))
+                drawCircle(color, w * 0.17f, Offset(w * 0.76f, w * 0.3f))
+            }
+            5 -> { // Design: halb gefüllter Kreis
+                drawCircle(color, w * 0.38f, Offset(w * 0.5f, w * 0.5f), style = st)
+                drawArc(color, 90f, 180f, true, Offset(w * 0.12f, w * 0.12f), Size(w * 0.76f, w * 0.76f))
+            }
+            else -> { // Apps: 2x2 Raster
+                val c = w * 0.1f
+                for (ix in 0..1) for (iy in 0..1) drawRoundRect(
+                    color, Offset(w * (0.12f + 0.42f * ix), w * (0.12f + 0.42f * iy)), Size(w * 0.34f, w * 0.34f),
+                    androidx.compose.ui.geometry.CornerRadius(c), style = st,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TextPill(text: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Box(Modifier.bounceClick(onClick).clip(shape).border(1.dp, Color(0xFF2C2C2C), shape).padding(horizontal = 18.dp, vertical = 10.dp)) {
-        Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val sc by animateFloatAsState(if (down) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "tileSc")
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        modifier = modifier
+            .graphicsLayer { scaleX = sc; scaleY = sc }
+            .clip(shape)
+            .background(Surface)
+            .border(1.dp, if (down) AppAccent.copy(alpha = 0.6f) else CardBorder, shape)
+            .clickable(interactionSource = src, indication = null, onClick = onClick)
+            .heightIn(min = 120.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(AppAccent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            SecGlyph(index, AppAccent)
+        }
+        Column {
+            Text(sec.name, color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp, maxLines = 1)
+            Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
 
 @Composable
 private fun HomeHero(s: IslandSettings) {
-    Column(Modifier.fillMaxWidth().padding(start = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (s.islandOn) Color.White else Color(0xFF444444)))
-            Spacer(Modifier.width(10.dp))
-            Text(if (s.islandOn) "Island aktiv" else "Island ausgeschaltet", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    val shape = RoundedCornerShape(28.dp)
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "heroDot").animateFloat(
+        0.35f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1100), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "heroPulse",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.16f), Color(0xFF0D0D0D))))
+            .border(1.dp, CardBorder, shape)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.width(150.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
+                .border(1.dp, AppAccent.copy(alpha = if (s.islandOn) 0.55f else 0.15f), RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Box(Modifier.padding(end = 14.dp).size(9.dp).clip(CircleShape).background(AppAccent.copy(alpha = if (s.islandOn) pulse else 0.2f)))
         }
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextPill("Meldung") { IslandBus.post(previewAlert()) }
-            TextPill("Musik") { IslandBus.upsertOngoing(demoMusic()) }
-            TextPill("Timer") {
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (s.islandOn) "ISLAND AKTIV" else "ISLAND AUS",
+            color = if (s.islandOn) AppAccent else Muted,
+            fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 3.sp,
+        )
+        Text("Teste live auf deiner echten Island", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("MELDUNG", filled = false, modifier = Modifier.weight(1f)) { IslandBus.post(previewAlert()) }
+            PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoMusic()) }
+            PillButton("TIMER", filled = false, modifier = Modifier.weight(1f)) {
                 val left = 5 * 60_000L
                 IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
             }
         }
-        Text("Zeigt Beispiele live auf deiner Island.", color = Color(0xFF6A6A6A), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
@@ -4082,9 +4150,9 @@ private fun HomeHero(s: IslandSettings) {
 private fun HomeTab(s: IslandSettings, onOpen: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Reveal(0) { HomeHero(s) }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(18.dp))
         SECS.chunked(2).forEachIndexed { r, row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEachIndexed { c, sec ->
                     val i = r * 2 + c
                     Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(i, sec, Modifier.fillMaxWidth()) { onOpen(i) } } }

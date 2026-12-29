@@ -487,7 +487,7 @@ class OverlayHost(
     private fun showReply() {
         val wm = windowManager ?: return
         val lo = owner ?: return
-        if (replyView != null) return
+        if (replyView != null) removeReply() // Rest eines alten Fensters: neu aufbauen statt hängen zu bleiben
         val dm = context.resources.displayMetrics
         val d = dm.density
         val s = IslandBus.settings.value
@@ -668,6 +668,19 @@ class OverlayHost(
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 if (replyView === view) IslandBus.setReplyShown(true)
             }, 120)
+        } else {
+            // Fenster ließ sich nicht öffnen (meist fehlt "Über anderen Apps anzeigen"): Zustand zurücksetzen, sonst bleibt die Island hängen.
+            removeReply()
+            IslandBus.endReply()
+            runCatching {
+                if (!android.provider.Settings.canDrawOverlays(context)) {
+                    android.widget.Toast.makeText(context, "Für Notiz und Antworten fehlt „Über anderen Apps anzeigen“.", android.widget.Toast.LENGTH_LONG).show()
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
         }
     }
 

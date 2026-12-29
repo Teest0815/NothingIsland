@@ -442,7 +442,7 @@ private fun StepContent(step: TutorialStep) {
         Text(step.title, color = Fg, fontFamily = DotoFont, fontSize = 30.sp)
         Spacer(Modifier.height(12.dp))
         Text(
-            step.body, color = Color(0xFF9A9AA2), fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Center,
+            step.body, color = Color(0xFFC4C4CC), fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 36.dp),
         )
         step.settings?.let { Spacer(Modifier.height(14.dp)); it() }
@@ -521,7 +521,7 @@ fun TutorialDialog(onClose: () -> Unit) {
                         ) { Text(if (step == last) "Los geht's" else "Weiter", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
                     } else Text(
                         "Tippen: weiter  ·  links tippen: zurück  ·  halten: Pause",
-                        color = Color(0xFF5E5E66), fontSize = 12.sp,
+                        color = Color(0xFF9494A0), fontSize = 12.sp,
                     )
                 }
             }
