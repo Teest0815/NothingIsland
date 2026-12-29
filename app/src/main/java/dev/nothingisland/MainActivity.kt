@@ -114,6 +114,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -3852,7 +3854,7 @@ private fun SecGlyph(index: Int, color: Color) {
 @Composable
 private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val down by androidx.compose.foundation.interaction.collectIsPressedAsState(src)
+    val down by src.collectIsPressedAsState()
     val sc by animateFloatAsState(if (down) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "tileSc")
     val shape = RoundedCornerShape(26.dp)
     Column(
