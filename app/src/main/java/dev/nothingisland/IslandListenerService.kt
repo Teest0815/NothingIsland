@@ -344,7 +344,7 @@ class IslandListenerService : NotificationListenerService() {
             m.putAll(parseLabeled(remote.texts))
             if (m["time"] == null) remote.texts.firstOrNull { TIME_ONLY.matches(it) }?.let { m["time"] = it }
             // Diagnose für die Einstellungen: was wurde aus der Benachrichtigung gelesen?
-            runCatching {
+            if (IslandBus.settings.value.devMode) runCatching {
                 getSharedPreferences("island_prefs", Context.MODE_PRIVATE).edit().putString(
                     "workoutDump",
                     "${sbn.packageName}\ntitle=$title\ntext=$text\nansicht=${remote.texts}\nzähler=${remote.chronoBase}\nwerte=$m",

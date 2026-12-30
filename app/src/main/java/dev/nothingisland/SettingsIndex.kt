@@ -71,6 +71,8 @@ internal val SETTING_INDEX: List<SettingEntry> = listOf(
     SettingEntry("Kamera oder Mikrofon in Benutzung", 2, listOf("LEUCHTEN"), false),
     SettingEntry("Akku schwach oder kritisch (rot)", 2, listOf("LEUCHTEN"), false),
     SettingEntry("Im Hintergrund aktiv halten (stille Benachrichtigung)", 0, listOf(), false),
+    SettingEntry("Design der App", 0, listOf(), false),
+    SettingEntry("Entwicklermodus", 0, listOf(), false),
     SettingEntry("MUSIK", 2, listOf("MUSIK"), true),
     SettingEntry("Equalizer-Balken bei laufender Musik", 2, listOf("MUSIK"), false),
     SettingEntry("Leuchten reagiert auf die Musik (braucht Mikrofon-Berechtigung, geht nicht auf jedem Gerät)", 2, listOf("MUSIK"), false),

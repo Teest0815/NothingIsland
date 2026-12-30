@@ -672,6 +672,7 @@ object QuickActions {
     // ------------------------------------------------------------ Zwischenablage
 
     fun clipDump(ctx: Context, text: String) {
+        if (!IslandBus.settings.value.devMode) return // Protokolle nur im Entwicklermodus
         runCatching {
             val sp = ctx.getSharedPreferences("island_prefs", Context.MODE_PRIVATE)
             val old = sp.getString("clipDump", null)?.lines()?.take(7).orEmpty()

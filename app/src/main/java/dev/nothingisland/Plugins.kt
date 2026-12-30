@@ -78,6 +78,9 @@ object PluginManager {
     fun fileOf(ctx: Context, id: String) = File(dir(ctx), "$id.apk")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("plugins", Context.MODE_PRIVATE)
 
+    /** Plugins laufen nur im Entwicklermodus. */
+    fun enabled() = IslandBus.settings.value.devMode
+
     fun all(): List<PluginInfo> = PLUGINS + customList
     fun info(id: String) = all().firstOrNull { it.id == id }
 
@@ -97,12 +100,14 @@ object PluginManager {
 
     /** Lädt alle installierten Plugins (z. B. beim Start des Dienstes), damit sie Tasten bekommen. */
     fun loadAll(ctx: Context) {
+        if (!enabled()) return
         loadCustom(ctx)
         for (p in all()) if (fileOf(ctx, p.id).exists()) entry(ctx, p.id)
     }
 
     /** Eine Taste an die geladenen Plugins weitergeben. true = ein Plugin hat sie verbraucht. */
     fun dispatchKey(ev: KeyEvent): Boolean {
+        if (!enabled()) return false
         var consumed = false
         for (l in loaded.values.toList()) {
             val r = runCatching { l.entry.onKey(ev.keyCode, ev.scanCode, ev.action, ev.repeatCount, ev.eventTime) }.getOrDefault(false)
@@ -163,6 +168,7 @@ object PluginManager {
     fun isLoaded(id: String) = loaded.containsKey(id)
 
     fun entry(ctx: Context, id: String): PluginEntry? {
+        if (!enabled()) return null
         loaded[id]?.let { return it.entry }
         if (id in failed) return null
         val p = info(id) ?: return null

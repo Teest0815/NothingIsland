@@ -71,7 +71,7 @@ object CrashLog {
         val app = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
+            if (IslandBus.settings.value.devMode) runCatching { // Absturzprotokoll nur im Entwicklermodus
                 val sw = java.io.StringWriter()
                 error.printStackTrace(java.io.PrintWriter(sw))
                 java.io.File(app.filesDir, FILE).writeText("${java.util.Date()}\nThread: ${thread.name}\n$sw")

@@ -152,10 +152,19 @@ private val CardBorder = Color(0xFF303030)
 private val Surface = Color(0xFF1A1A1A)
 
 /** Fläche mit Tiefe: oben heller, unten dunkler, dazu ein feiner Lichtkante-Rand (oben stärker). */
-private fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifier = this
+private fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifier = if (AppDesign.nothing) this
+    .clip(shape)
+    .background(Color(0xFF070707))
+    .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f))), shape)
+else this
     .clip(shape)
     .background(Brush.verticalGradient(listOf(Color(0xFF2B2B2B), Color(0xFF181818))))
     .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))), shape)
+
+/** Zweites App-Design im Nothing-Stil: Punktraster, helle Rahmen, Mono-Schrift, Umriss-Knöpfe. Wird oben in SettingsScreen gesetzt. */
+private object AppDesign { var nothing = false }
+
+private fun cardShape(base: Int) = RoundedCornerShape((if (AppDesign.nothing) base + 10 else base).dp)
 
 /** Alles-Groß-Texte (Schlüssel der Einstellungen) als normale Überschrift: „NACH UNTEN ZIEHEN“ → „Nach unten ziehen“. */
 private fun nice(s: String): String {
@@ -321,7 +330,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
-        setContent { SettingsScreen(refreshKey = refresh) }
+        setContent {
+            val ds by IslandBus.settings.collectAsState()
+            androidx.compose.material3.ProvideTextStyle(
+                androidx.compose.ui.text.TextStyle(fontFamily = if (ds.appDesign == 1) FontFamily.Monospace else FontFamily.Default),
+            ) { SettingsScreen(refreshKey = refresh) }
+        }
     }
 
     override fun onResume() {
@@ -376,13 +390,31 @@ class MainActivity : ComponentActivity() {
         val focus = LocalFocusManager.current
         BackHandler(enabled = page == 0 && sec >= 0 && query.isBlank()) { sec = -1 }
         BackHandler(enabled = page == 3 && openPlugin == null) { page = 0 }
+        LaunchedEffect(s.devMode) {
+            if (!s.devMode && page == 3) { page = 0; openPlugin = null }
+            if (s.devMode) withContext(kotlinx.coroutines.Dispatchers.IO) { PluginManager.loadAll(this@MainActivity) }
+        }
         // Der Suchauftrag gilt nur kurz (Karten aufklappen, hinscrollen, aufleuchten), danach verschwindet er.
         val navReq = SettingsNav.req
         LaunchedEffect(navReq?.id) {
             if (navReq != null) { delay(4000); if (SettingsNav.req?.id == navReq.id) SettingsNav.req = null }
         }
-        androidx.compose.runtime.key(IslandTheme.signature) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AppDesign.nothing = s.appDesign == 1
+        androidx.compose.runtime.key(IslandTheme.signature, s.appDesign) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black).then(
+                    if (AppDesign.nothing) Modifier.drawBehind {
+                        val step = 22.dp.toPx()
+                        val r = 1.2.dp.toPx()
+                        var y = step / 2f
+                        while (y < size.height) {
+                            var x = step / 2f
+                            while (x < size.width) { drawCircle(Color.White.copy(alpha = 0.11f), r, Offset(x, y)); x += step }
+                            y += step
+                        }
+                    } else Modifier,
+                ),
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -572,7 +604,7 @@ class MainActivity : ComponentActivity() {
                 items = listOf(
                     NavItem("Island") { c -> IslandGlyph(c) },
                     NavItem("Kreismenü") { c -> PieGlyph(c) },
-                    NavItem("Plugins") { c -> PluginGlyph(c) },
+                    *(if (s.devMode) arrayOf(NavItem("Plugins") { c -> PluginGlyph(c) }) else emptyArray<NavItem>()),
                 ),
             ) { i -> focus.clearFocus(); if (i == 0 && page == 0) sec = -1; if (i == 2) { page = 3; openPlugin = null } else page = i }
             }
@@ -1582,6 +1614,18 @@ class MainActivity : ComponentActivity() {
             ListRow(2, "Tutorial ansehen", onClick = { tutorialOpen = true }) { ListChevron() }
         }
 
+        GroupLabel("AUSSEHEN")
+        ListGroup {
+            Column(Modifier.fillMaxWidth().then(rowHighlight("Design der App").modifier).padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Text("Design der App", color = Color.White, fontSize = 15.sp)
+                Text(
+                    "Modern: ruhige Flächen mit Tiefe. Nothing: Punktraster, helle Rahmen, Mono-Schrift und Umriss-Knöpfe.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
+                )
+                SegmentedControl(listOf("MODERN", "NOTHING"), sv.appDesign) { v -> edit { it.copy(appDesign = v) } }
+            }
+        }
+
         GroupLabel("EINRICHTUNG")
         ListGroup {
             if (!overlayOk) {
@@ -1750,8 +1794,15 @@ class MainActivity : ComponentActivity() {
             }) { ListChevron() }
         }
 
+        GroupLabel("ENTWICKLER")
+        ListGroup {
+            ListRow(9, "Entwicklermodus", "Schaltet Plugins (Plugin-Store) und Protokolle (Absturz, Diagnose) frei", divider = false, hlLabel = "Entwicklermodus") {
+                NothingSwitch(sv.devMode) { c -> edit { it.copy(devMode = c) } }
+            }
+        }
+
         var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
-        crash?.let { text ->
+        crash?.takeIf { sv.devMode }?.let { text ->
             SectionLabel("LETZTER ABSTURZ")
             Card {
                 Text(
@@ -1776,7 +1827,7 @@ class MainActivity : ComponentActivity() {
         }
 
         var dump by remember { mutableStateOf(getSharedPreferences("island_prefs", MODE_PRIVATE).getString("workoutDump", null)) }
-        dump?.let { text ->
+        dump?.takeIf { sv.devMode }?.let { text ->
             SectionLabel("LETZTE TRAININGS-BENACHRICHTIGUNG")
             Card {
                 Text(
@@ -1801,7 +1852,7 @@ class MainActivity : ComponentActivity() {
         }
 
         var clipDump by remember { mutableStateOf(getSharedPreferences("island_prefs", MODE_PRIVATE).getString("clipDump", null)) }
-        clipDump?.let { text ->
+        clipDump?.takeIf { sv.devMode }?.let { text ->
             SectionLabel("LETZTE ZWISCHENABLAGE")
             Card {
                 Text(text, color = Muted, fontFamily = FontFamily.Monospace, fontSize = 10.sp, modifier = Modifier.padding(vertical = 8.dp))
@@ -3083,7 +3134,7 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxWidth()
                 .bounceClick(onClick)
-                .raised(RoundedCornerShape(24.dp))
+                .raised(cardShape(24))
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -3139,23 +3190,26 @@ private fun DirButton(dir: Int, selected: Boolean, modifier: Modifier, onClick: 
 @Composable
 private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
-    val bg by animateColorAsState(if (selected) NothingRed else Color.Transparent, tween(220), label = "chipbg")
-    val line by animateColorAsState(if (selected) NothingRed else CardBorder, tween(220), label = "chipline")
-    val fg by animateColorAsState(if (selected) IslandTheme.onAccent else Muted, tween(220), label = "chipfg")
+    val nt = AppDesign.nothing
+    val bg by animateColorAsState(if (selected) (if (nt) Color(0xFFE8E8E8) else NothingRed) else Color.Transparent, tween(220), label = "chipbg")
+    val line by animateColorAsState(if (selected) (if (nt) Color(0xFFE8E8E8) else NothingRed) else (if (nt) Color.White.copy(alpha = 0.7f) else CardBorder), tween(220), label = "chipline")
+    val fg by animateColorAsState(if (selected) (if (nt) Color.Black else IslandTheme.onAccent) else (if (nt) Color.White else Muted), tween(220), label = "chipfg")
     Box(
         modifier = Modifier
             .bounceClick(onClick)
             .clip(shape)
             .background(bg)
-            .border(1.dp, line, shape)
+            .border(if (nt) 1.5.dp else 1.dp, line, shape)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text,
+            if (nt) text.uppercase(Locale.GERMAN) else text,
             color = fg,
+            fontFamily = if (nt) FontFamily.Monospace else FontFamily.Default,
             fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
+            letterSpacing = if (nt) 0.5.sp else 0.sp,
+            fontSize = if (nt) 12.sp else 13.sp,
             maxLines = 1,
         )
     }
@@ -3356,7 +3410,7 @@ private fun FoldCard(text: String, defaultOpen: Boolean, enabled: Boolean = true
         }
     }
     val rot by animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "chev")
-    val shape = RoundedCornerShape(24.dp)
+    val shape = cardShape(24)
     Spacer(Modifier.height(10.dp))
     Column(
         modifier = Modifier
@@ -3405,7 +3459,7 @@ private fun Card(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .raised(RoundedCornerShape(24.dp))
+            .raised(cardShape(24))
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) { content() }
 }
@@ -3418,7 +3472,7 @@ private fun HeaderIconButton(active: Boolean, accentFill: Boolean = false, onCli
         tween(260), label = "hbFill",
     )
     val line by animateColorAsState(
-        if (active && accentFill) AppAccent else if (active) AppAccent else CardBorder,
+        if (active && accentFill) AppAccent else if (active) AppAccent else if (AppDesign.nothing) Color.White.copy(alpha = 0.8f) else CardBorder,
         tween(260), label = "hbLine",
     )
     val ink by animateColorAsState(
@@ -3541,6 +3595,7 @@ private fun SettingSlider(
     onChange: (Float) -> Unit,
 ) {
     val hl = rowHighlight(label)
+    val nt = AppDesign.nothing
     val frac = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
     val animFrac by animateFloatAsState(frac, spring(dampingRatio = 0.9f, stiffness = 900f), label = "slf")
     var widthPx by remember { mutableStateOf(1f) }
@@ -3567,13 +3622,13 @@ private fun SettingSlider(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF2E2E2E)))
-            Box(Modifier.fillMaxWidth(animFrac.coerceAtLeast(0.001f)).height(14.dp).clip(RoundedCornerShape(7.dp)).background(AppAccent))
+            Box(Modifier.fillMaxWidth().height(if (nt) 6.dp else 14.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF2E2E2E)))
+            Box(Modifier.fillMaxWidth(animFrac.coerceAtLeast(0.001f)).height(if (nt) 6.dp else 14.dp).clip(RoundedCornerShape(7.dp)).background(if (nt) Color.White else AppAccent))
             Box(
                 Modifier
-                    .offset { IntOffset((animFrac * widthPx - 2.dp.toPx() - animFrac * 4.dp.toPx()).toInt(), 0) }
+                    .offset { val tw = (if (nt) 22.dp else 4.dp).toPx(); IntOffset((animFrac * (widthPx - tw)).toInt(), 0) }
                     .graphicsLayer { scaleY = grabS }
-                    .width(4.dp).height(26.dp).clip(RoundedCornerShape(2.dp)).background(Color.White),
+                    .width(if (nt) 22.dp else 4.dp).height(if (nt) 22.dp else 26.dp).clip(if (nt) CircleShape else RoundedCornerShape(2.dp)).background(Color.White),
             )
         }
     }
@@ -3595,15 +3650,15 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun NothingSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val x by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 520f), label = "swx")
-    val track by animateColorAsState(if (checked) NothingRed else Color(0xFF2E2E2E), tween(200), label = "swt")
-    val knob by animateColorAsState(if (checked) IslandTheme.onAccent else Color(0xFFB8B8B8), tween(200), label = "swk")
+    val track by animateColorAsState(if (AppDesign.nothing) (if (checked) Color.White else Color.Black) else if (checked) NothingRed else Color(0xFF2E2E2E), tween(200), label = "swt")
+    val knob by animateColorAsState(if (AppDesign.nothing) (if (checked) Color.Black else Color.White) else if (checked) IslandTheme.onAccent else Color(0xFFB8B8B8), tween(200), label = "swk")
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         Modifier
             .width(52.dp).height(30.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(track)
-            .border(1.dp, if (checked) NothingRed else CardBorder, RoundedCornerShape(15.dp))
+            .border(if (AppDesign.nothing) 1.5.dp else 1.dp, if (AppDesign.nothing) Color.White.copy(alpha = 0.85f) else if (checked) NothingRed else CardBorder, RoundedCornerShape(15.dp))
             .clickable(interactionSource = src, indication = null) { onChange(!checked) },
     ) {
         Box(
@@ -3617,19 +3672,25 @@ private fun NothingSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 private fun PillButton(text: String, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
+    val nt = AppDesign.nothing
     Box(
         modifier = modifier
             .bounceClick(onClick)
             .clip(shape)
-            .then(if (filled) Modifier.background(NothingRed) else Modifier.border(1.dp, CardBorder, shape))
+            .then(
+                if (nt) (if (filled) Modifier.background(Color(0xFFE8E8E8)) else Modifier.border(1.5.dp, Color.White.copy(alpha = 0.9f), shape))
+                else if (filled) Modifier.background(NothingRed) else Modifier.border(1.dp, CardBorder, shape),
+            )
             .padding(vertical = 14.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            nice(text),
-            color = if (filled) IslandTheme.onAccent else Color.White,
+            if (nt) text.uppercase(Locale.GERMAN) else nice(text),
+            color = if (nt) (if (filled) Color.Black else Color.White) else if (filled) IslandTheme.onAccent else Color.White,
+            fontFamily = if (nt) FontFamily.Monospace else FontFamily.Default,
             fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
+            letterSpacing = if (nt) 1.sp else 0.sp,
+            fontSize = if (nt) 12.sp else 13.sp,
             maxLines = 1,
         )
     }
@@ -3802,8 +3863,8 @@ private fun NothingNavBar(selected: Int, gearSelected: Boolean, gearBadge: Boole
         Row(
             Modifier.weight(1f)
                 .clip(CircleShape)
-                .background(Color(0xFF1A1A1A))
-                .border(1.dp, CardBorder, CircleShape)
+                .background(if (AppDesign.nothing) Color.Black else Color(0xFF1A1A1A))
+                .border(if (AppDesign.nothing) 1.5.dp else 1.dp, if (AppDesign.nothing) Color.White.copy(alpha = 0.85f) else CardBorder, CircleShape)
                 .padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -3825,10 +3886,11 @@ private fun NothingNavBar(selected: Int, gearSelected: Boolean, gearBadge: Boole
                     item.glyph(fg)
                     AnimatedVisibility(visible = sel) {
                         Text(
-                            item.label,
+                            if (AppDesign.nothing) item.label.uppercase(Locale.GERMAN) else item.label,
                             color = fg,
+                            fontFamily = if (AppDesign.nothing) FontFamily.Monospace else FontFamily.Default,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp,
+                            fontSize = if (AppDesign.nothing) 11.sp else 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier.padding(start = 8.dp),
@@ -3837,14 +3899,14 @@ private fun NothingNavBar(selected: Int, gearSelected: Boolean, gearBadge: Boole
                 }
             }
         }
-        val gbg by animateColorAsState(if (gearSelected) Color.White else Color(0xFF1A1A1A), tween(250), label = "gearBg")
+        val gbg by animateColorAsState(if (gearSelected) Color.White else if (AppDesign.nothing) Color.Black else Color(0xFF1A1A1A), tween(250), label = "gearBg")
         val gfg by animateColorAsState(if (gearSelected) Color.Black else Muted, tween(250), label = "gearFg")
         Box(Modifier.size(60.dp)) {
             Box(
                 Modifier.fillMaxSize()
                     .clip(CircleShape)
                     .background(gbg)
-                    .border(1.dp, CardBorder, CircleShape)
+                    .border(if (AppDesign.nothing) 1.5.dp else 1.dp, if (AppDesign.nothing) Color.White.copy(alpha = 0.85f) else CardBorder, CircleShape)
                     .clickable { onGear() },
                 contentAlignment = Alignment.Center,
             ) { GearGlyph(gfg) }
@@ -3875,7 +3937,7 @@ private fun GroupLabel(text: String, first: Boolean = false) {
 /** Gruppe aus Listenzeilen in einer gemeinsamen abgerundeten Fläche. */
 @Composable
 private fun ListGroup(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().raised(RoundedCornerShape(24.dp))) { content() }
+    Column(Modifier.fillMaxWidth().raised(cardShape(24))) { content() }
 }
 
 @Composable
@@ -4150,7 +4212,7 @@ private fun PluginsPage(onOpen: (String) -> Unit) {
         error?.let { Text(it, color = AppAccent, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)) }
         if (PluginManager.restartNeeded) {
             Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp).raised(RoundedCornerShape(24.dp)).padding(16.dp),
+                Modifier.fillMaxWidth().padding(top = 10.dp).raised(cardShape(24)).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Neustart nötig, damit die Änderung wirkt.", color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -4164,7 +4226,7 @@ private fun PluginsPage(onOpen: (String) -> Unit) {
             val latest = release?.build
             val update = ver != null && latest != null && latest > 0 && ver < latest && avail != null
             Spacer(Modifier.height(12.dp))
-            Column(Modifier.fillMaxWidth().raised(RoundedCornerShape(26.dp)).padding(18.dp)) {
+            Column(Modifier.fillMaxWidth().raised(cardShape(26)).padding(18.dp)) {
                 Text(p.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 Text(
                     when {
@@ -4264,7 +4326,7 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Un
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by src.collectIsPressedAsState()
     val sc by animateFloatAsState(if (down) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "tileSc")
-    val shape = RoundedCornerShape(26.dp)
+    val shape = cardShape(26)
     Column(
         modifier = modifier
             .graphicsLayer { scaleX = sc; scaleY = sc }
@@ -4277,8 +4339,11 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Un
     ) {
         Box(
             Modifier.size(44.dp).clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.34f), AppAccent.copy(alpha = 0.10f))))
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f))), CircleShape),
+                .then(
+                    if (AppDesign.nothing) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                    else Modifier.background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.34f), AppAccent.copy(alpha = 0.10f))))
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f))), CircleShape),
+                ),
             contentAlignment = Alignment.Center,
         ) { SecGlyph(index, Color.White) }
         Column {
@@ -4290,7 +4355,7 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Un
 
 @Composable
 private fun HomeHero(s: IslandSettings) {
-    val shape = RoundedCornerShape(28.dp)
+    val shape = cardShape(28)
     val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "heroDot").animateFloat(
         0.35f, 1f,
         androidx.compose.animation.core.infiniteRepeatable(tween(1100), androidx.compose.animation.core.RepeatMode.Reverse),
@@ -4300,8 +4365,12 @@ private fun HomeHero(s: IslandSettings) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.26f), Color(0xFF161616))))
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f))), shape)
+            .then(
+                if (AppDesign.nothing) Modifier.background(Color(0xFF070707))
+                    .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f))), shape)
+                else Modifier.background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.26f), Color(0xFF161616))))
+                    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f))), shape),
+            )
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

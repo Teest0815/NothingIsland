@@ -289,6 +289,10 @@ data class IslandSettings(
     val notes: String = "[]",
     /** Kopierten Text kurz in der Pille zeigen. */
     val clipboard: Boolean = true,
+    /** Design der App: 0 Modern, 1 Nothing (Punktraster, helle Rahmen, Mono-Schrift). */
+    val appDesign: Int = 0,
+    /** Entwicklermodus: schaltet Plugins und Protokolle (Logs) frei. */
+    val devMode: Boolean = false,
     /** Training: Wert rechts in der Pille (bpm, dist, pace, speed, power, cad, kcal). */
     val workoutMetric: String = "bpm",
     /** Reihenfolge der Schnellzugriff-Kacheln. */
@@ -871,6 +875,8 @@ object IslandBus {
             glowBattery = p.getBoolean("glowBattery", d.glowBattery),
             notes = p.getString("notes", d.notes) ?: d.notes,
             clipboard = p.getBoolean("clipboard", d.clipboard),
+            appDesign = p.getInt("appDesign", d.appDesign),
+            devMode = p.getBoolean("devMode", d.devMode),
             workoutMetric = p.getString("workoutMetric", d.workoutMetric) ?: d.workoutMetric,
             quickTiles = p.getString("quickTiles", d.quickTiles) ?: d.quickTiles,
             appRules = p.getString("appRules", d.appRules) ?: "",
@@ -1012,6 +1018,8 @@ object IslandBus {
             .putBoolean("glowBattery", s.glowBattery)
             .putString("notes", s.notes)
             .putBoolean("clipboard", s.clipboard)
+            .putInt("appDesign", s.appDesign)
+            .putBoolean("devMode", s.devMode)
             .putString("workoutMetric", s.workoutMetric)
             .putString("quickTiles", s.quickTiles)
             .putString("appRules", s.appRules)
