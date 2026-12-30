@@ -68,6 +68,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.key
@@ -438,8 +440,8 @@ class MainActivity : ComponentActivity() {
                     .onSizeChanged { headerPx = it.height }
                     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
-                        androidx.compose.ui.graphics.drawscope.clipRect(0f, 0f, size.width, size.height) {
-                            androidx.compose.ui.graphics.layer.drawLayer(blurLayer)
+                        clipRect(0f, 0f, size.width, size.height) {
+                            drawLayer(blurLayer)
                         }
                         drawRect(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.42f else 0.8f))
                         drawRect(
@@ -541,8 +543,8 @@ class MainActivity : ComponentActivity() {
                         }
                         .drawWithContent {
                             contentLayer.record { this@drawWithContent.drawContent() }
-                            blurLayer.record { androidx.compose.ui.graphics.layer.drawLayer(contentLayer) }
-                            androidx.compose.ui.graphics.layer.drawLayer(contentLayer)
+                            blurLayer.record { drawLayer(contentLayer) }
+                            drawLayer(contentLayer)
                         },
                     transitionSpec = {
                         val dir = if (targetState > initialState) 1 else -1
