@@ -68,8 +68,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.key
@@ -404,15 +402,10 @@ class MainActivity : ComponentActivity() {
             if (navReq != null) { delay(4000); if (SettingsNav.req?.id == navReq.id) SettingsNav.req = null }
         }
         AppDesign.nothing = s.appDesign == 1
-        // Inhalt läuft unter Kopfzeile und Leiste durch: oben weichgezeichnet (Blur), unten ausgeblendet.
-        val contentLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-        val blurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+        // Inhalt läuft unter Kopfzeile und Leiste durch und wird oben wie unten ausgeblendet.
         var headerPx by remember { mutableIntStateOf(0) }
         val topInset = with(LocalDensity.current) { headerPx.toDp() }
         val bottomInset = 84.dp
-        androidx.compose.runtime.SideEffect {
-            if (Build.VERSION.SDK_INT >= 31) blurLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(28f, 28f, androidx.compose.ui.graphics.TileMode.Clamp)
-        }
         androidx.compose.runtime.key(IslandTheme.signature, s.appDesign) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black).then(
@@ -438,16 +431,9 @@ class MainActivity : ComponentActivity() {
                 Modifier
                     .fillMaxWidth()
                     .onSizeChanged { headerPx = it.height }
-                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
-                        clipRect(0f, 0f, size.width, size.height) {
-                            drawLayer(blurLayer)
-                        }
-                        drawRect(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.42f else 0.8f))
-                        drawRect(
-                            Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent),
-                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                        )
+                        // wie unten: oben undurchsichtig, zum Inhalt hin ganz durchsichtig
+                        drawRect(Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black.copy(alpha = 0.85f), 0.8f to Color.Black.copy(alpha = 0.4f), 1f to Color.Transparent))
                         drawContent()
                     },
               ) {
@@ -541,11 +527,7 @@ class MainActivity : ComponentActivity() {
                             val pl = m.measure(androidx.compose.ui.unit.Constraints(c.minWidth, c.maxWidth, full, full))
                             layout(pl.width, hh) { pl.place(0, -ex) }
                         }
-                        .drawWithContent {
-                            contentLayer.record { this@drawWithContent.drawContent() }
-                            blurLayer.record { drawLayer(contentLayer) }
-                            drawLayer(contentLayer)
-                        },
+                        ,
                     transitionSpec = {
                         val dir = if (targetState > initialState) 1 else -1
                         ContentTransform(
