@@ -2,7 +2,12 @@ package dev.nothingisland.plugin.essential
 
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -134,14 +139,34 @@ class Entry : PluginEntry {
     // ------------------------------------------------------------------ Oberfläche
 
     private val c get() = host.colors()
+
+    /** Nothing-Design der App (Punktraster, helle Rahmen, Mono-Schrift). Eine ältere App ohne diese Funktion zeigt das moderne Design. */
+    private val nothing: Boolean get() = try { host.design() == 1 } catch (_: Throwable) { false }
+
+    /** Punktraster als Hintergrund. */
+    private inner class DotGrid : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(28, 255, 255, 255) }
+        override fun draw(canvas: Canvas) {
+            canvas.drawColor(c[0])
+            val step = dp(22).toFloat(); val r = dp(1) * 1.2f
+            var y = step / 2
+            while (y < bounds.height()) { var x = step / 2; while (x < bounds.width()) { canvas.drawCircle(x, y, r, paint); x += step }; y += step }
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: ColorFilter?) {}
+        @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity() = PixelFormat.OPAQUE
+    }
     private fun dp(v: Int): Int = ((ui?.resources?.displayMetrics?.density ?: 3f) * v).toInt()
 
     private fun round(fill: Int, radius: Int, stroke: Int = 0): GradientDrawable = GradientDrawable().apply {
-        setColor(fill); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
+        setColor(fill); cornerRadius = dp(if (nothing) radius + 10 else radius).toFloat()
+        if (stroke != 0) setStroke(if (nothing) dp(1) * 3 / 2 else dp(1), stroke)
     }
 
     private fun text(ctx: Context, s: String, size: Float, color: Int, bold: Boolean = false) = TextView(ctx).apply {
-        text = s; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, Typeface.BOLD)
+        text = s; textSize = size; setTextColor(color)
+        if (nothing) { typeface = Typeface.MONOSPACE; if (size >= 20f) text = s.uppercase() }
+        if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
     private fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
@@ -152,7 +177,8 @@ class Entry : PluginEntry {
     }
 
     private fun button(ctx: Context, label: String, filled: Boolean, onClick: () -> Unit) = TextView(ctx).apply {
-        text = label; textSize = 14f; gravity = Gravity.CENTER
+        text = if (nothing) label.uppercase() else label; textSize = if (nothing) 13f else 14f; gravity = Gravity.CENTER
+        if (nothing) { typeface = Typeface.MONOSPACE; letterSpacing = 0.06f }
         setTextColor(if (filled) c[6] else c[1])
         background = if (filled) round(c[5], 40) else round(Color.TRANSPARENT, 40, c[7])
         setPadding(dp(18), dp(13), dp(18), dp(13))
@@ -169,7 +195,7 @@ class Entry : PluginEntry {
         container = box
         render()
         return ScrollView(context).apply {
-            setBackgroundColor(c[0])
+            if (nothing) background = DotGrid() else setBackgroundColor(c[0])
             isFillViewport = true
             addView(box)
         }

@@ -19,6 +19,9 @@ interface HostApi {
     /** Farben der App als ARGB: Hintergrund, Text, Fläche, Text auf Fläche, gedämpfter Text, Akzent, Text auf Akzent, Rahmen. */
     fun colors(): IntArray
 
+    /** Design der App: 0 Modern, 1 Nothing (Punktraster, helle Rahmen, Mono-Schrift). */
+    fun design(): Int
+
     /** Systemleisten in px: [oben, unten]. */
     fun insets(): IntArray
 

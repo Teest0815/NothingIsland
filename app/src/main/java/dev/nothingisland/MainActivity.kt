@@ -68,6 +68,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -400,6 +402,15 @@ class MainActivity : ComponentActivity() {
             if (navReq != null) { delay(4000); if (SettingsNav.req?.id == navReq.id) SettingsNav.req = null }
         }
         AppDesign.nothing = s.appDesign == 1
+        // Inhalt läuft unter Kopfzeile und Leiste durch: oben weichgezeichnet (Blur), unten ausgeblendet.
+        val contentLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+        val blurLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+        var headerPx by remember { mutableIntStateOf(0) }
+        val topInset = with(LocalDensity.current) { headerPx.toDp() }
+        val bottomInset = 84.dp
+        androidx.compose.runtime.SideEffect {
+            if (Build.VERSION.SDK_INT >= 31) blurLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(28f, 28f, androidx.compose.ui.graphics.TileMode.Clamp)
+        }
         androidx.compose.runtime.key(IslandTheme.signature, s.appDesign) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black).then(
@@ -418,10 +429,27 @@ class MainActivity : ComponentActivity() {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(bottom = 84.dp),
             ) {
+              Column(
+                Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { headerPx = it.height }
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        androidx.compose.ui.graphics.drawscope.clipRect(0f, 0f, size.width, size.height) {
+                            androidx.compose.ui.graphics.layer.drawLayer(blurLayer)
+                        }
+                        drawRect(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.42f else 0.8f))
+                        drawRect(
+                            Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                        )
+                        drawContent()
+                    },
+              ) {
+                Spacer(Modifier.statusBarsPadding()) // Höhe der Statusleiste
                 Spacer(Modifier.height(10.dp)) // die Island sitzt in der Statusleiste, der Titel beginnt direkt darunter
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp),
@@ -497,11 +525,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+              }
                 LaunchedEffect(sec) { scroll.scrollTo(0) }
                 LaunchedEffect(ptab) { pscroll.scrollTo(0) }
                 AnimatedContent(
                     targetState = page,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .zIndex(-1f)
+                        .layout { m, c ->
+                            val ex = headerPx
+                            val hh = c.maxHeight
+                            val full = hh + ex + bottomInset.roundToPx()
+                            val pl = m.measure(androidx.compose.ui.unit.Constraints(c.minWidth, c.maxWidth, full, full))
+                            layout(pl.width, hh) { pl.place(0, -ex) }
+                        }
+                        .drawWithContent {
+                            contentLayer.record { this@drawWithContent.drawContent() }
+                            blurLayer.record { androidx.compose.ui.graphics.layer.drawLayer(contentLayer) }
+                            androidx.compose.ui.graphics.layer.drawLayer(contentLayer)
+                        },
                     transitionSpec = {
                         val dir = if (targetState > initialState) 1 else -1
                         ContentTransform(
@@ -515,11 +557,13 @@ class MainActivity : ComponentActivity() {
                 ) { pg ->
                 if (pg == 2) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp)) {
+                        Spacer(Modifier.height(topInset))
                         StartTab()
-                        Spacer(Modifier.height(48.dp))
+                        Spacer(Modifier.height(48.dp + bottomInset))
                     }
                 } else if (pg == 1) {
                     Column(Modifier.fillMaxSize().verticalScroll(pscroll).padding(horizontal = 24.dp)) {
+                        Spacer(Modifier.height(topInset))
                         AnimatedContent(
                             targetState = ptab,
                             transitionSpec = {
@@ -533,21 +577,24 @@ class MainActivity : ComponentActivity() {
                             },
                             label = "ptab",
                         ) { pt -> Column(Modifier.fillMaxWidth()) { PieTab(s, pt) } }
-                        Spacer(Modifier.height(48.dp))
+                        Spacer(Modifier.height(48.dp + bottomInset))
                     }
                 } else if (pg == 3) {
                     val op = openPlugin
-                    if (op != null) PluginViewHost(op) { openPlugin = null }
+                    if (op != null) Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) { PluginViewHost(op) { openPlugin = null } }
                     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+                        Spacer(Modifier.height(topInset))
                         PluginsPage { openPlugin = it }
-                        Spacer(Modifier.height(48.dp))
+                        Spacer(Modifier.height(48.dp + bottomInset))
                     }
                 } else if (query.isNotBlank()) {
+                    Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) {
                     SearchResults(query) { e ->
                         focus.clearFocus()
                         if (e.tab == 0) page = 2 else { page = 0; sec = secFor(e) }
                         query = ""
                         SettingsNav.go(e)
+                    }
                     }
                 } else
                 // Island-Seite: Startseite mit Kacheln; ein Tipp öffnet den Bereich, der aus der Kachel heraus aufgeht.
@@ -572,11 +619,12 @@ class MainActivity : ComponentActivity() {
                 ) { t ->
                     if (t < 0) {
                         Column(Modifier.fillMaxSize().verticalScroll(hscroll).padding(horizontal = 24.dp)) {
+                            Spacer(Modifier.height(topInset))
                             HomeTab(s) { sec = it }
-                            Spacer(Modifier.height(48.dp))
+                            Spacer(Modifier.height(48.dp + bottomInset))
                         }
                     } else if (SECS[t].kind == 3) {
-                        AppRulesTab(s)
+                        Box(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) { AppRulesTab(s) }
                     } else {
                         Column(
                             modifier = Modifier
@@ -584,17 +632,23 @@ class MainActivity : ComponentActivity() {
                                 .verticalScroll(scroll)
                                 .padding(horizontal = 24.dp),
                         ) {
+                            Spacer(Modifier.height(topInset))
                             when (SECS[t].kind) {
                                 0 -> LayoutTab(s)
                                 1 -> CompositionLocalProvider(LocalFoldFilter provides SECS[t].folds) { FunctionTab(s) }
                                 else -> DesignTab(s)
                             }
-                            Spacer(Modifier.height(48.dp))
+                            Spacer(Modifier.height(48.dp + bottomInset))
                         }
                     }
                 }
                 }
             }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp).background(
+                    Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Black.copy(alpha = 0.85f), 0.8f to Color.Black, 1f to Color.Black),
+                ),
+            )
             NothingNavBar(
                 selected = when (page) { 0 -> 0; 1 -> 1; 3 -> 2; else -> -1 },
                 gearSelected = page == 2,

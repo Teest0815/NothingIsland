@@ -276,7 +276,12 @@ private class HostImpl(private val app: Context, private val id: String, private
 
     override fun pluginResources(): Resources = res
 
-    override fun colors(): IntArray = intArrayOf(
+    override fun design(): Int = IslandBus.settings.value.appDesign
+
+    override fun colors(): IntArray = if (design() == 1) intArrayOf(
+        0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFF070707.toInt(), 0xFFFFFFFF.toInt(), 0xFFB4B4B4.toInt(),
+        0xFFE8E8E8.toInt(), 0xFF000000.toInt(), 0xD9FFFFFF.toInt(),
+    ) else intArrayOf(
         0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFF1A1A1A.toInt(), 0xFFFFFFFF.toInt(), 0xFFB4B4B4.toInt(),
         IslandTheme.accentOn(Color.Black).toArgb(), IslandTheme.onAccent.toArgb(), 0xFF303030.toInt(),
     )
