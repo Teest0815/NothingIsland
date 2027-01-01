@@ -246,6 +246,11 @@ private fun searchSettings(q: String): List<SettingEntry> {
 }
 
 private val PIE_TABS = listOf("KACHELN", "AUSSEHEN", "GRIFF")
+private val PIE_SECS = listOf(
+    Sec("KACHELN", "Funktionen, Ordner, Anordnung", 1, null),
+    Sec("AUSSEHEN", "Regler, Farbe, Design", 1, null),
+    Sec("GRIFF", "Griff und Verhalten", 1, null),
+)
 
 private val PIE_PRESETS: List<Pair<String, (IslandSettings) -> IslandSettings>> by lazy {
     listOf(
@@ -386,7 +391,7 @@ class MainActivity : ComponentActivity() {
         var query by rememberSaveable { mutableStateOf("") }
         var searchOpen by rememberSaveable { mutableStateOf(false) }
         var page by rememberSaveable { mutableIntStateOf(0) } // 0 Island, 1 Kreismenü
-        var ptab by rememberSaveable { mutableIntStateOf(0) }
+        var ptab by rememberSaveable { mutableIntStateOf(-1) } // -1 = Startseite des Kreismenüs
         var openPlugin by rememberSaveable { mutableStateOf<String?>(null) }
         val scroll = rememberScrollState()
         val hscroll = rememberScrollState()
@@ -394,6 +399,7 @@ class MainActivity : ComponentActivity() {
         val focus = LocalFocusManager.current
         BackHandler(enabled = page == 0 && sec >= 0 && query.isBlank()) { sec = -1 }
         BackHandler(enabled = page == 3 && openPlugin == null) { page = 0 }
+        BackHandler(enabled = page == 1 && ptab >= 0) { ptab = -1 }
         LaunchedEffect(s.devMode) {
             if (!s.devMode && page == 3) { page = 0; openPlugin = null }
             if (s.devMode) withContext(kotlinx.coroutines.Dispatchers.IO) { PluginManager.loadAll(this@MainActivity) }
@@ -448,17 +454,17 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         AnimatedVisibility(
-                            visible = (page == 0 && sec >= 0) || (page == 3 && openPlugin != null),
+                            visible = (page == 0 && sec >= 0) || (page == 1 && ptab >= 0) || (page == 3 && openPlugin != null),
                             enter = fadeIn(tween(200)) + expandHorizontally(spring(dampingRatio = 0.8f, stiffness = 420f)),
                             exit = fadeOut(tween(120)) + shrinkHorizontally(tween(180)),
                         ) {
                             Row {
-                                HeaderIconButton(active = false, onClick = { if (page == 3) openPlugin = null else sec = -1 }) { c -> BackGlyph(c) }
+                                HeaderIconButton(active = false, onClick = { if (page == 3) openPlugin = null else if (page == 1) ptab = -1 else sec = -1 }) { c -> BackGlyph(c) }
                                 Spacer(Modifier.width(12.dp))
                             }
                         }
                         AnimatedContent(
-                            targetState = when { page == 0 && sec >= 0 -> 10 + sec; page == 3 && openPlugin != null -> 100; else -> page },
+                            targetState = when { page == 0 && sec >= 0 -> 10 + sec; page == 1 && ptab >= 0 -> 20 + ptab; page == 3 && openPlugin != null -> 100; else -> page },
                             modifier = Modifier.weight(1f),
                             transitionSpec = {
                                 val dir = if (targetState > initialState) 1 else -1
@@ -470,7 +476,7 @@ class MainActivity : ComponentActivity() {
                             label = "title",
                         ) { p ->
                             Text(
-                                when { p == 100 -> PluginManager.info(openPlugin ?: "")?.name ?: "Plugin"; p == 3 -> "Plugins"; p >= 10 -> nice(SECS[p - 10].name); p == 0 -> "Nothing Island"; p == 1 -> "Kreismenü"; else -> "Einstellungen" },
+                                when { p == 100 -> PluginManager.info(openPlugin ?: "")?.name ?: "Plugin"; p == 3 -> "Plugins"; p in 20..29 -> nice(PIE_TABS[p - 20]); p >= 10 -> nice(SECS[p - 10].name); p == 0 -> "Nothing Island"; p == 1 -> "Kreismenü"; else -> "Einstellungen" },
                                 color = Color.White,
                                 fontFamily = DotoFont,
                                 fontSize = 28.sp,
@@ -494,24 +500,6 @@ class MainActivity : ComponentActivity() {
                     Column {
                         Spacer(Modifier.height(12.dp))
                         SearchField(query, onChange = { query = it }, onClose = { query = ""; searchOpen = false; focus.clearFocus() })
-                    }
-                }
-                AnimatedVisibility(
-                    visible = page == 1,
-                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(220, delayMillis = 80)),
-                    exit = shrinkVertically(tween(200)) + fadeOut(tween(120)),
-                ) {
-                    Column {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val names = PIE_TABS
-                            names.forEachIndexed { i, name ->
-                                Chip(name, ptab == i) { ptab = i }
-                            }
-                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -562,7 +550,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             label = "ptab",
-                        ) { pt -> Column(Modifier.fillMaxWidth()) { PieTab(s, pt) } }
+                        ) { pt -> Column(Modifier.fillMaxWidth()) { if (pt < 0) PieHome(s) { ptab = it } else PieTab(s, pt) } }
                         Spacer(Modifier.height(48.dp + bottomInset))
                     }
                 } else if (pg == 3) {
@@ -646,7 +634,7 @@ class MainActivity : ComponentActivity() {
                     NavItem("Kreismenü") { c -> PieGlyph(c) },
                     *(if (s.devMode) arrayOf(NavItem("Plugins") { c -> PluginGlyph(c) }) else emptyArray<NavItem>()),
                 ),
-            ) { i -> focus.clearFocus(); if (i == 0 && page == 0) sec = -1; if (i == 2) { page = 3; openPlugin = null } else page = i }
+            ) { i -> focus.clearFocus(); if (i == 0 && page == 0) sec = -1; if (i == 1 && page == 1) ptab = -1; if (i == 2) { page = 3; openPlugin = null } else page = i }
             }
         }
     }
@@ -4350,6 +4338,23 @@ private fun SecGlyph(index: Int, color: Color) {
                 drawCircle(color, w * 0.38f, Offset(w * 0.5f, w * 0.5f), style = st)
                 drawArc(color, 90f, 180f, true, Offset(w * 0.12f, w * 0.12f), Size(w * 0.76f, w * 0.76f))
             }
+            20 -> { // Kacheln: Ring mit drei Punkten
+                drawCircle(color, w * 0.4f, Offset(w * 0.5f, w * 0.5f), style = st)
+                drawCircle(color, w * 0.09f, Offset(w * 0.5f, w * 0.1f))
+                drawCircle(color, w * 0.09f, Offset(w * 0.85f, w * 0.7f))
+                drawCircle(color, w * 0.09f, Offset(w * 0.15f, w * 0.7f))
+            }
+            21 -> { // Aussehen: Farbtropfen
+                val dr = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.5f, w * 0.08f); cubicTo(w * 0.9f, w * 0.5f, w * 0.82f, w * 0.92f, w * 0.5f, w * 0.92f)
+                    cubicTo(w * 0.18f, w * 0.92f, w * 0.1f, w * 0.5f, w * 0.5f, w * 0.08f); close()
+                }
+                drawPath(dr, color, style = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            22 -> { // Griff: Halbkreis am Rand mit Strich
+                drawArc(color, -90f, 180f, false, Offset(w * 0.3f, w * 0.1f), Size(w * 0.8f, w * 0.8f), style = st)
+                drawLine(color, Offset(w * 0.5f, w * 0.3f), Offset(w * 0.5f, w * 0.7f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
             else -> { // Apps: 2x2 Raster
                 val c = w * 0.1f
                 for (ix in 0..1) for (iy in 0..1) drawRoundRect(
@@ -4436,6 +4441,55 @@ private fun HomeHero(s: IslandSettings) {
             PillButton("TIMER", filled = false, modifier = Modifier.weight(1f)) {
                 val left = 5 * 60_000L
                 IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
+            }
+        }
+    }
+}
+
+/** Startseite des Kreismenüs: Status oben, darunter die Bereiche als Kacheln (wie bei der Island). */
+@Composable
+private fun PieHome(s: IslandSettings, onOpen: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxWidth()) {
+        Reveal(0) {
+            val shape = cardShape(28)
+            Column(
+                Modifier.fillMaxWidth().clip(shape)
+                    .then(
+                        if (AppDesign.nothing) Modifier.background(Color(0xFF070707))
+                            .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f))), shape)
+                        else Modifier.background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.16f), Color(0xFF0C0C0C))))
+                            .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.06f), 0.4f to Color.Transparent))
+                            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.03f))), shape),
+                    )
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(Color.Black)
+                    .border(1.dp, AppAccent.copy(alpha = if (s.pieOn) 0.55f else 0.15f), CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(30.dp).border(2.dp, AppAccent.copy(alpha = if (s.pieOn) 0.9f else 0.25f), CircleShape))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(AppAccent.copy(alpha = if (s.pieOn) 1f else 0.25f)))
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    if (s.pieOn) "KREISMENÜ AKTIV" else "KREISMENÜ AUS",
+                    color = if (s.pieOn) AppAccent else Muted,
+                    fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 3.sp,
+                )
+                Text("Vom Bildschirmrand ziehen, um es zu öffnen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+                PillButton(if (s.pieOn) "AUSSCHALTEN" else "EINSCHALTEN", filled = !s.pieOn, modifier = Modifier.fillMaxWidth()) {
+                    IslandBus.updateSettings(ctx) { it.copy(pieOn = !s.pieOn) }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        PIE_SECS.chunked(2).forEachIndexed { r, row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEachIndexed { c, sec ->
+                    val i = r * 2 + c
+                    Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(20 + i, sec, Modifier.fillMaxWidth()) { onOpen(i) } } }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
