@@ -160,7 +160,7 @@ private fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifier
     .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f))), shape)
 else this
     .clip(shape)
-    .background(Brush.verticalGradient(listOf(Color(0xFF1D1D1D), Color(0xFF0B0B0B))))
+    .background(Brush.verticalGradient(listOf(Color(0xFF1D1D1D), Color(0xFF101010))))
     // Lichtkante oben: ein weicher Schimmer gibt der dunklen Fläche Tiefe
     .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.075f), 0.4f to Color.Transparent))
     .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.03f))), shape)
@@ -203,8 +203,8 @@ private class Sec(val name: String, val sub: String, val kind: Int, val folds: S
 
 private val SECS = listOf(
     Sec("LAYOUT", "Größe, Position, Form", 0, null),
-    Sec("MELDUNGEN", "Anzeige, Dauer, Status", 1, setOf("ANZEIGE", "MELDUNGEN", "STATUS-ANZEIGEN")),
-    Sec("MEDIEN", "Musik, Training, Leuchten", 1, setOf("MUSIK", "TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)", "ANIMATIONEN", "LEUCHTEN")),
+    Sec("VERHALTEN", "Meldungen, Leuchten, Animationen", 1, setOf("ANZEIGE", "MELDUNGEN", "STATUS-ANZEIGEN", "ANIMATIONEN", "LEUCHTEN")),
+    Sec("MEDIEN", "Musik, Training", 1, setOf("MUSIK", "TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)")),
     Sec("GESTEN", "Ziehen, Tippen, Schnellzugriff", 1, setOf("NACH UNTEN ZIEHEN", "DOPPELT TIPPEN", "APP STUMMSCHALTEN", "SCHNELLZUGRIFF")),
     Sec("VERBINDUNGEN", "3D-Drucker, Smart Home, Songerkennung", 1, setOf("VERBINDUNGEN")),
     Sec("DESIGN", "Farben, Look, Animationen", 2, null),
