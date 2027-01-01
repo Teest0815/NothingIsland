@@ -4307,60 +4307,78 @@ private fun BackGlyph(color: Color) {
 private fun SecGlyph(index: Int, color: Color) {
     Canvas(Modifier.size(22.dp)) {
         val w = size.minDimension
-        val sw = w * 0.1f
-        val st = Stroke(sw, cap = StrokeCap.Round)
+        val sw = w * 0.095f
+        val st = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        val cr = androidx.compose.ui.geometry.CornerRadius(w * 0.16f)
+        fun ln(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color, Offset(w * x1, w * y1), Offset(w * x2, w * y2), strokeWidth = sw, cap = StrokeCap.Round)
         when (index) {
-            0 -> { // Layout: Bildschirm mit Pille
-                drawRoundRect(color, Offset(w * 0.18f, w * 0.06f), Size(w * 0.64f, w * 0.88f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = st)
-                drawRoundRect(color, Offset(w * 0.36f, w * 0.18f), Size(w * 0.28f, w * 0.1f), androidx.compose.ui.geometry.CornerRadius(w * 0.05f))
+            0 -> { // Layout: Fläche in Felder geteilt
+                drawRoundRect(color, Offset(w * 0.1f, w * 0.1f), Size(w * 0.8f, w * 0.8f), cr, style = st)
+                ln(0.1f, 0.38f, 0.9f, 0.38f)
+                ln(0.42f, 0.38f, 0.42f, 0.9f)
             }
-            1 -> { // Meldungen: Kreis mit Punkt
-                drawCircle(color, w * 0.36f, Offset(w * 0.46f, w * 0.54f), style = st)
-                drawCircle(color, w * 0.14f, Offset(w * 0.82f, w * 0.2f))
-            }
-            2 -> { // Medien: Play
-                val pa = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.28f, w * 0.14f); lineTo(w * 0.84f, w * 0.5f); lineTo(w * 0.28f, w * 0.86f); close()
+            1 -> { // Verhalten: Glocke
+                val bell = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.2f, w * 0.72f); lineTo(w * 0.8f, w * 0.72f)
+                    cubicTo(w * 0.7f, w * 0.62f, w * 0.7f, w * 0.46f, w * 0.68f, w * 0.4f)
+                    cubicTo(w * 0.64f, w * 0.22f, w * 0.36f, w * 0.22f, w * 0.32f, w * 0.4f)
+                    cubicTo(w * 0.3f, w * 0.46f, w * 0.3f, w * 0.62f, w * 0.2f, w * 0.72f); close()
                 }
-                drawPath(pa, color, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                drawPath(bell, color, style = st)
+                ln(0.5f, 0.12f, 0.5f, 0.2f)
+                drawArc(color, 20f, 140f, false, Offset(w * 0.4f, w * 0.7f), Size(w * 0.2f, w * 0.2f), style = st)
             }
-            3 -> { // Gesten: Strich nach unten
-                drawLine(color, Offset(w * 0.5f, w * 0.1f), Offset(w * 0.5f, w * 0.84f), strokeWidth = sw, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.24f, w * 0.58f), Offset(w * 0.5f, w * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.76f, w * 0.58f), Offset(w * 0.5f, w * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
+            2 -> { // Medien: Note
+                drawCircle(color, w * 0.14f, Offset(w * 0.3f, w * 0.74f), style = st)
+                drawCircle(color, w * 0.14f, Offset(w * 0.74f, w * 0.64f), style = st)
+                ln(0.44f, 0.74f, 0.44f, 0.22f)
+                ln(0.88f, 0.64f, 0.88f, 0.12f)
+                ln(0.44f, 0.22f, 0.88f, 0.12f)
             }
-            4 -> { // Verbindungen: zwei Punkte mit Linie
-                drawLine(color, Offset(w * 0.24f, w * 0.7f), Offset(w * 0.76f, w * 0.3f), strokeWidth = sw, cap = StrokeCap.Round)
-                drawCircle(color, w * 0.17f, Offset(w * 0.24f, w * 0.7f))
-                drawCircle(color, w * 0.17f, Offset(w * 0.76f, w * 0.3f))
+            3 -> { // Gesten: Tipp mit Wellen
+                drawCircle(color, w * 0.09f, Offset(w * 0.38f, w * 0.62f))
+                drawArc(color, 200f, 290f, false, Offset(w * 0.38f - w * 0.24f, w * 0.62f - w * 0.24f), Size(w * 0.48f, w * 0.48f), style = st)
+                drawArc(color, 215f, 260f, false, Offset(w * 0.38f - w * 0.38f, w * 0.62f - w * 0.38f), Size(w * 0.76f, w * 0.76f), style = st)
             }
-            5 -> { // Design: halb gefüllter Kreis
-                drawCircle(color, w * 0.38f, Offset(w * 0.5f, w * 0.5f), style = st)
-                drawArc(color, 90f, 180f, true, Offset(w * 0.12f, w * 0.12f), Size(w * 0.76f, w * 0.76f))
+            4 -> { // Verbindungen: drei Knoten
+                ln(0.5f, 0.24f, 0.24f, 0.74f)
+                ln(0.5f, 0.24f, 0.76f, 0.74f)
+                ln(0.24f, 0.74f, 0.76f, 0.74f)
+                drawCircle(Color.Black, w * 0.15f, Offset(w * 0.5f, w * 0.22f)); drawCircle(color, w * 0.15f, Offset(w * 0.5f, w * 0.22f), style = st)
+                drawCircle(Color.Black, w * 0.15f, Offset(w * 0.22f, w * 0.76f)); drawCircle(color, w * 0.15f, Offset(w * 0.22f, w * 0.76f), style = st)
+                drawCircle(Color.Black, w * 0.15f, Offset(w * 0.78f, w * 0.76f)); drawCircle(color, w * 0.15f, Offset(w * 0.78f, w * 0.76f), style = st)
             }
-            20 -> { // Kacheln: Ring mit drei Punkten
+            5 -> { // Design: Farbpalette
                 drawCircle(color, w * 0.4f, Offset(w * 0.5f, w * 0.5f), style = st)
-                drawCircle(color, w * 0.09f, Offset(w * 0.5f, w * 0.1f))
-                drawCircle(color, w * 0.09f, Offset(w * 0.85f, w * 0.7f))
-                drawCircle(color, w * 0.09f, Offset(w * 0.15f, w * 0.7f))
+                drawCircle(color, w * 0.07f, Offset(w * 0.34f, w * 0.4f))
+                drawCircle(color, w * 0.07f, Offset(w * 0.52f, w * 0.3f))
+                drawCircle(color, w * 0.07f, Offset(w * 0.68f, w * 0.44f))
+                drawCircle(color, w * 0.07f, Offset(w * 0.36f, w * 0.62f))
             }
-            21 -> { // Aussehen: Farbtropfen
+            20 -> { // Kacheln: Ring aus drei Segmenten
+                for (k in 0..2) drawArc(color, -90f + k * 120f + 14f, 92f, false, Offset(w * 0.12f, w * 0.12f), Size(w * 0.76f, w * 0.76f), style = st)
+                drawCircle(color, w * 0.08f, Offset(w * 0.5f, w * 0.5f))
+            }
+            21 -> { // Aussehen: Tropfen mit Glanz
                 val dr = androidx.compose.ui.graphics.Path().apply {
                     moveTo(w * 0.5f, w * 0.08f); cubicTo(w * 0.9f, w * 0.5f, w * 0.82f, w * 0.92f, w * 0.5f, w * 0.92f)
                     cubicTo(w * 0.18f, w * 0.92f, w * 0.1f, w * 0.5f, w * 0.5f, w * 0.08f); close()
                 }
-                drawPath(dr, color, style = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                drawPath(dr, color, style = st)
+                drawArc(color, 100f, 70f, false, Offset(w * 0.3f, w * 0.5f), Size(w * 0.3f, w * 0.3f), style = st)
             }
-            22 -> { // Griff: Halbkreis am Rand mit Strich
-                drawArc(color, -90f, 180f, false, Offset(w * 0.3f, w * 0.1f), Size(w * 0.8f, w * 0.8f), style = st)
-                drawLine(color, Offset(w * 0.5f, w * 0.3f), Offset(w * 0.5f, w * 0.7f), strokeWidth = sw, cap = StrokeCap.Round)
+            22 -> { // Griff: Halbring am Rand mit Fingerpunkt
+                ln(0.88f, 0.1f, 0.88f, 0.9f)
+                drawArc(color, 90f, 180f, false, Offset(w * 0.44f, w * 0.06f), Size(w * 0.88f, w * 0.88f), style = st)
+                drawCircle(color, w * 0.09f, Offset(w * 0.44f, w * 0.5f))
             }
-            else -> { // Apps: 2x2 Raster
+            else -> { // Apps: Raster mit einem runden Feld
                 val c = w * 0.1f
-                for (ix in 0..1) for (iy in 0..1) drawRoundRect(
-                    color, Offset(w * (0.12f + 0.42f * ix), w * (0.12f + 0.42f * iy)), Size(w * 0.34f, w * 0.34f),
-                    androidx.compose.ui.geometry.CornerRadius(c), style = st,
-                )
+                for (ix in 0..1) for (iy in 0..1) {
+                    val o = Offset(w * (0.12f + 0.42f * ix), w * (0.12f + 0.42f * iy))
+                    if (ix == 1 && iy == 1) drawCircle(color, w * 0.17f, Offset(o.x + w * 0.17f, o.y + w * 0.17f), style = st)
+                    else drawRoundRect(color, o, Size(w * 0.34f, w * 0.34f), androidx.compose.ui.geometry.CornerRadius(c), style = st)
+                }
             }
         }
     }
@@ -4482,14 +4500,16 @@ private fun PieHome(s: IslandSettings, onOpen: (Int) -> Unit) {
                     ,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PiePreview(s, framed = false)
-                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        if (s.pieOn) "KREISMENÜ AKTIV" else "KREISMENÜ AUS",
-                        color = if (s.pieOn) AppAccent else Muted,
-                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 3.sp,
-                    )
-                    Text("Vom Bildschirmrand ziehen, um es zu öffnen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Box(Modifier.fillMaxWidth()) {
+                    PiePreview(s, framed = false)
+                    Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(0.5f).padding(start = 22.dp)) {
+                        Text(
+                            if (s.pieOn) "KREISMENÜ\nAKTIV" else "KREISMENÜ\nAUS",
+                            color = if (s.pieOn) AppAccent else Muted,
+                            fontFamily = FontFamily.Monospace, fontSize = 13.sp, letterSpacing = 3.sp, lineHeight = 20.sp,
+                        )
+                        Text("Vom Rand ziehen, um es zu öffnen", color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
                 }
             }
         }
