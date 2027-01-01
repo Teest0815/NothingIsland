@@ -4367,7 +4367,7 @@ private fun SecGlyph(index: Int, color: Color) {
 }
 
 @Composable
-private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Unit) {
+private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, wide: Boolean = false, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val down by src.collectIsPressedAsState()
     val sc by animateFloatAsState(if (down) 0.95f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "tileSc")
@@ -4378,10 +4378,26 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Un
             .raised(shape)
             .then(if (down) Modifier.border(1.dp, AppAccent.copy(alpha = 0.7f), shape) else Modifier)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .heightIn(min = 120.dp)
+            .heightIn(min = if (wide) 0.dp else 120.dp)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+      if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(sec.name, color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp, maxLines = 1)
+            Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .then(
+                    if (AppDesign.nothing) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                    else Modifier.background(Color(0xFF0E0E0E))
+                        .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.26f), AppAccent.copy(alpha = 0.04f))))
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.03f))), CircleShape),
+                ),
+            contentAlignment = Alignment.Center,
+        ) { SecGlyph(index, Color.White) }
+      } else {
         Box(
             Modifier.size(44.dp).clip(CircleShape)
                 .then(
@@ -4396,6 +4412,7 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Un
             Text(sec.name, color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp, maxLines = 1)
             Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
         }
+      }
     }
 }
 
@@ -4462,19 +4479,17 @@ private fun PieHome(s: IslandSettings, onOpen: (Int) -> Unit) {
                             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.06f), 0.4f to Color.Transparent))
                             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.03f))), shape),
                     )
-                    .padding(20.dp),
+                    ,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PiePreview(s)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    if (s.pieOn) "KREISMENÜ AKTIV" else "KREISMENÜ AUS",
-                    color = if (s.pieOn) AppAccent else Muted,
-                    fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 3.sp,
-                )
-                Text("Vom Bildschirmrand ziehen, um es zu öffnen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
-                PillButton(if (s.pieOn) "AUSSCHALTEN" else "EINSCHALTEN", filled = !s.pieOn, modifier = Modifier.fillMaxWidth()) {
-                    IslandBus.updateSettings(ctx) { it.copy(pieOn = !s.pieOn) }
+                PiePreview(s, framed = false)
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (s.pieOn) "KREISMENÜ AKTIV" else "KREISMENÜ AUS",
+                        color = if (s.pieOn) AppAccent else Muted,
+                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 3.sp,
+                    )
+                    Text("Vom Bildschirmrand ziehen, um es zu öffnen", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -4483,7 +4498,7 @@ private fun PieHome(s: IslandSettings, onOpen: (Int) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEachIndexed { c, sec ->
                     val i = r
-                    Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(20 + i, sec, Modifier.fillMaxWidth()) { onOpen(i) } } }
+                    Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(20 + i, sec, Modifier.fillMaxWidth(), wide = true) { onOpen(i) } } }
                 }
             }
         }
@@ -4532,7 +4547,7 @@ private fun SegmentedControl(options: List<String>, selected: Int, onSelect: (In
 
 /** Lebendige Vorschau des Kreismenüs: die Hervorhebung wandert durch die Kacheln. */
 @Composable
-private fun PiePreview(s: IslandSettings) {
+private fun PiePreview(s: IslandSettings, framed: Boolean = true) {
     val fromRight = s.pieSide != 0
     val items = remember(s.pieRight, s.pieLeft, s.pieSide) { Pie.items(if (fromRight) s.pieRight else s.pieLeft) }
     val n = items.size.coerceAtLeast(1)
@@ -4542,7 +4557,7 @@ private fun PiePreview(s: IslandSettings) {
     val pctx = androidx.compose.ui.platform.LocalContext.current
     val pal = remember(pctx, s.pieStyle, s.pieColor, s.pieTileColor, s.pieHiColor, s.pieIconColor, s.pieSliderColor) { Pie.palette(pctx) }
     val shape = RoundedCornerShape(24.dp)
-    Box(Modifier.fillMaxWidth().height(210.dp).clip(shape).border(1.dp, CardBorder, shape).background(Color(0xFF0C0C0C))) {
+    Box(if (framed) Modifier.fillMaxWidth().height(210.dp).clip(shape).border(1.dp, CardBorder, shape).background(Color(0xFF0C0C0C)) else Modifier.fillMaxWidth().height(210.dp)) {
         Canvas(Modifier.fillMaxSize()) {
             val d = density
             val sx = if (fromRight) -1f else 1f
