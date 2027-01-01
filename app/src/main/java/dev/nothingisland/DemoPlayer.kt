@@ -40,6 +40,20 @@ object DemoPlayer {
     private var basePos = 0L
     private var baseStamp = 0L
     private var art: ImageBitmap? = null
+    private var startedAt = 0L
+    private var pausedAt = 0L
+
+    /** Läuft der Test gerade? */
+    fun active() = session != null
+
+    /** Test beenden und aus der Island nehmen. */
+    fun stop() {
+        release()
+        IslandBus.removeOngoing(KEY)
+    }
+
+    /** Antippen startet den Test, nochmal Antippen beendet ihn. */
+    fun toggle(ctx: Context) { if (active()) stop() else start(ctx) }
 
     private fun position(): Long =
         (basePos + if (playing) SystemClock.elapsedRealtime() - baseStamp else 0L).coerceIn(0L, tracks[index].durationMs)
@@ -60,6 +74,8 @@ object DemoPlayer {
             controller = MediaController(ctx.applicationContext, s.sessionToken)
         }
         playing = true
+        startedAt = SystemClock.elapsedRealtime()
+        pausedAt = 0L
         load(index)
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, 500L)
@@ -70,6 +86,10 @@ object DemoPlayer {
             if (session == null) return
             // In der Island weggewischt: Test beenden, damit er nicht von allein wiederkommt.
             if (IslandBus.ongoing.value.none { it.key == KEY }) { release(); return }
+            val now = SystemClock.elapsedRealtime()
+            // Der Test ist nur zum Ansehen: nach 15 s Pause oder 2 Minuten Laufzeit endet er von selbst.
+            if (!playing && pausedAt > 0L && now - pausedAt > 15_000L) { stop(); return }
+            if (now - startedAt > 120_000L) { stop(); return }
             if (playing && position() >= tracks[index].durationMs) load(index + 1)
             handler.postDelayed(this, 500L)
         }
@@ -107,6 +127,7 @@ object DemoPlayer {
         basePos = position()
         baseStamp = SystemClock.elapsedRealtime()
         playing = value
+        pausedAt = if (value) 0L else SystemClock.elapsedRealtime()
         publish()
     }
 

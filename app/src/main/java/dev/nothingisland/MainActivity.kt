@@ -1795,13 +1795,13 @@ class MainActivity : ComponentActivity() {
                         val left = 5 * 60_000L
                         IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
                     }
-                    PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { DemoPlayer.start(this@MainActivity) }
+                    PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { DemoPlayer.toggle(this@MainActivity) }
                     PillButton("NAVI", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoNav()) }
                 }
                 Spacer(Modifier.height(10.dp))
                 PillButton("ALLES LEEREN", filled = false, modifier = Modifier.fillMaxWidth()) {
                     IslandBus.removeOngoing("demo-timer")
-                    IslandBus.removeOngoing("demo-music")
+                    DemoPlayer.stop()
                     IslandBus.removeOngoing("demo-nav")
                     IslandBus.removeOngoing("demo-workout")
                 }
@@ -4462,7 +4462,7 @@ private fun HomeHero(s: IslandSettings) {
         Text("Teste live auf deiner echten Island", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HeroButton(1, "Meldung") { alertShot++; IslandBus.post(previewAlert()) }
-            HeroButton(2, "Musik") { DemoPlayer.start(ctx) }
+            HeroButton(2, "Musik") { DemoPlayer.toggle(ctx) }
             HeroButton(30, "Timer") {
                 val left = 5 * 60_000L
                 IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
