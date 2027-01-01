@@ -151,7 +151,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private val CardBorder = Color(0xFF303030)
-private val Surface = Color(0xFF1A1A1A)
+private val Surface = Color(0xFF131313)
 
 /** Fläche mit Tiefe: oben heller, unten dunkler, dazu ein feiner Lichtkante-Rand (oben stärker). */
 private fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifier = if (AppDesign.nothing) this
@@ -160,8 +160,10 @@ private fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape): Modifier
     .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f))), shape)
 else this
     .clip(shape)
-    .background(Brush.verticalGradient(listOf(Color(0xFF2B2B2B), Color(0xFF181818))))
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))), shape)
+    .background(Brush.verticalGradient(listOf(Color(0xFF1D1D1D), Color(0xFF0B0B0B))))
+    // Lichtkante oben: ein weicher Schimmer gibt der dunklen Fläche Tiefe
+    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.075f), 0.4f to Color.Transparent))
+    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.03f))), shape)
 
 /** Zweites App-Design im Nothing-Stil: Punktraster, helle Rahmen, Mono-Schrift, Umriss-Knöpfe. Wird oben in SettingsScreen gesetzt. */
 private object AppDesign { var nothing = false }
@@ -3901,7 +3903,7 @@ private fun NothingNavBar(selected: Int, gearSelected: Boolean, gearBadge: Boole
         Row(
             Modifier.weight(1f)
                 .clip(CircleShape)
-                .background(if (AppDesign.nothing) Color.Black else Color(0xFF1A1A1A))
+                .background(if (AppDesign.nothing) Color.Black else Color(0xFF101010))
                 .border(if (AppDesign.nothing) 1.5.dp else 1.dp, if (AppDesign.nothing) Color.White.copy(alpha = 0.85f) else CardBorder, CircleShape)
                 .padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -3937,7 +3939,7 @@ private fun NothingNavBar(selected: Int, gearSelected: Boolean, gearBadge: Boole
                 }
             }
         }
-        val gbg by animateColorAsState(if (gearSelected) Color.White else if (AppDesign.nothing) Color.Black else Color(0xFF1A1A1A), tween(250), label = "gearBg")
+        val gbg by animateColorAsState(if (gearSelected) Color.White else if (AppDesign.nothing) Color.Black else Color(0xFF101010), tween(250), label = "gearBg")
         val gfg by animateColorAsState(if (gearSelected) Color.Black else Muted, tween(250), label = "gearFg")
         Box(Modifier.size(60.dp)) {
             Box(
@@ -4022,7 +4024,7 @@ private fun ListRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(if (down) Color(0xFF191919) else Color.Transparent)
+                .background(if (down) Color(0xFF101010) else Color.Transparent)
                 .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick) else Modifier)
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -4379,8 +4381,9 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, onClick: () -> Un
             Modifier.size(44.dp).clip(CircleShape)
                 .then(
                     if (AppDesign.nothing) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
-                    else Modifier.background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.34f), AppAccent.copy(alpha = 0.10f))))
-                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f))), CircleShape),
+                    else Modifier.background(Color(0xFF0E0E0E))
+                        .background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.26f), AppAccent.copy(alpha = 0.04f))))
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.03f))), CircleShape),
                 ),
             contentAlignment = Alignment.Center,
         ) { SecGlyph(index, Color.White) }
@@ -4406,8 +4409,9 @@ private fun HomeHero(s: IslandSettings) {
             .then(
                 if (AppDesign.nothing) Modifier.background(Color(0xFF070707))
                     .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.28f))), shape)
-                else Modifier.background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.26f), Color(0xFF161616))))
-                    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f))), shape),
+                else Modifier.background(Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.16f), Color(0xFF0C0C0C))))
+                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.06f), 0.4f to Color.Transparent))
+                    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.03f))), shape),
             )
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
