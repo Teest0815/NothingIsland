@@ -202,12 +202,12 @@ private val LocalFoldFilter = compositionLocalOf<Set<String>?> { null }
 private class Sec(val name: String, val sub: String, val kind: Int, val folds: Set<String>?)
 
 private val SECS = listOf(
-    Sec("LAYOUT", "Größe, Position, Form", 0, null),
-    Sec("VERHALTEN", "Meldungen, Leuchten, Animationen", 1, setOf("ANZEIGE", "MELDUNGEN", "STATUS-ANZEIGEN", "ANIMATIONEN", "LEUCHTEN")),
-    Sec("MEDIEN", "Musik, Training", 1, setOf("MUSIK", "TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)")),
-    Sec("GESTEN", "Ziehen, Tippen, Schnellzugriff", 1, setOf("NACH UNTEN ZIEHEN", "DOPPELT TIPPEN", "APP STUMMSCHALTEN", "SCHNELLZUGRIFF")),
-    Sec("VERBINDUNGEN", "3D-Drucker, Smart Home, Songerkennung", 1, setOf("VERBINDUNGEN")),
-    Sec("DESIGN", "Farben, Look, Animationen", 2, null),
+    Sec("LAYOUT", "Größe & Form", 0, null),
+    Sec("VERHALTEN", "Meldungen & Licht", 1, setOf("ANZEIGE", "MELDUNGEN", "STATUS-ANZEIGEN", "ANIMATIONEN", "LEUCHTEN")),
+    Sec("MEDIEN", "Musik & Training", 1, setOf("MUSIK", "TRAINING (STRAVA, POLAR, WAHOO, KOMOOT)")),
+    Sec("GESTEN", "Ziehen & Tippen", 1, setOf("NACH UNTEN ZIEHEN", "DOPPELT TIPPEN", "APP STUMMSCHALTEN", "SCHNELLZUGRIFF")),
+    Sec("VERBINDUNGEN", "Drucker, Smart Home", 1, setOf("VERBINDUNGEN")),
+    Sec("DESIGN", "Farben & Look", 2, null),
     Sec("APPS", "Regeln pro App", 3, null),
 )
 
@@ -1795,7 +1795,7 @@ class MainActivity : ComponentActivity() {
                         val left = 5 * 60_000L
                         IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
                     }
-                    PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoMusic()) }
+                    PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { DemoPlayer.start(this@MainActivity) }
                     PillButton("NAVI", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoNav()) }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -3755,16 +3755,6 @@ private fun demoTimer(base: Long?, leftMs: Long): IslandEvent {
     )
 }
 
-/** Nur zur Ansicht: die Buttons tun nichts. Echte Musik-Apps liefern ihre eigenen Aktionen. */
-private fun demoMusic(): IslandEvent = IslandEvent(
-    key = "demo-music",
-    kind = Kind.MEDIA,
-    app = "Musik",
-    title = "Lofi Beats",
-    text = "Nothing Radio",
-    actions = listOf(IslandAction("Zurück"), IslandAction("Pause"), IslandAction("Weiter")),
-)
-
 /** Nur zur Ansicht: Training wie von Strava oder Polar. */
 private fun demoWorkout(): IslandEvent = IslandEvent(
     key = "demo-workout",
@@ -4304,8 +4294,8 @@ private fun BackGlyph(color: Color) {
 
 /** Kleines Symbol je Bereich der Startseite (aus einfachen Formen gezeichnet). */
 @Composable
-private fun SecGlyph(index: Int, color: Color) {
-    Canvas(Modifier.size(22.dp)) {
+private fun SecGlyph(index: Int, color: Color, dp: Int = 22) {
+    Canvas(Modifier.size(dp.dp)) {
         val w = size.minDimension
         val sw = w * 0.095f
         val st = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
@@ -4355,6 +4345,11 @@ private fun SecGlyph(index: Int, color: Color) {
                 drawCircle(color, w * 0.07f, Offset(w * 0.68f, w * 0.44f))
                 drawCircle(color, w * 0.07f, Offset(w * 0.36f, w * 0.62f))
             }
+            30 -> { // Timer: Uhr
+                drawCircle(color, w * 0.38f, Offset(w * 0.5f, w * 0.56f), style = st)
+                ln(0.5f, 0.56f, 0.5f, 0.34f)
+                ln(0.4f, 0.08f, 0.6f, 0.08f)
+            }
             20 -> { // Kacheln: Ring aus drei Segmenten
                 for (k in 0..2) drawArc(color, -90f + k * 120f + 14f, 92f, false, Offset(w * 0.12f, w * 0.12f), Size(w * 0.76f, w * 0.76f), style = st)
                 drawCircle(color, w * 0.08f, Offset(w * 0.5f, w * 0.5f))
@@ -4396,14 +4391,12 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, wide: Boolean = f
             .raised(shape)
             .then(if (down) Modifier.border(1.dp, AppAccent.copy(alpha = 0.7f), shape) else Modifier)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .heightIn(min = if (wide) 0.dp else 120.dp)
             .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
     ) {
       if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(sec.name, color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp, maxLines = 1)
-            Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
         Box(
             Modifier.size(44.dp).clip(CircleShape)
@@ -4426,9 +4419,10 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, wide: Boolean = f
                 ),
             contentAlignment = Alignment.Center,
         ) { SecGlyph(index, Color.White) }
+        Spacer(Modifier.height(18.dp))
         Column {
             Text(sec.name, color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 2.sp, maxLines = 1)
-            Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(sec.sub, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
       }
     }
@@ -4437,6 +4431,8 @@ private fun HomeTile(index: Int, sec: Sec, modifier: Modifier, wide: Boolean = f
 @Composable
 private fun HomeHero(s: IslandSettings) {
     val shape = cardShape(28)
+    val ctx = LocalContext.current
+    var alertShot by remember { mutableIntStateOf(0) }
     val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "heroDot").animateFloat(
         0.35f, 1f,
         androidx.compose.animation.core.infiniteRepeatable(tween(1100), androidx.compose.animation.core.RepeatMode.Reverse),
@@ -4456,13 +4452,7 @@ private fun HomeHero(s: IslandSettings) {
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.width(150.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
-                .border(1.dp, AppAccent.copy(alpha = if (s.islandOn) 0.55f else 0.15f), RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.CenterEnd,
-        ) {
-            Box(Modifier.padding(end = 14.dp).size(9.dp).clip(CircleShape).background(AppAccent.copy(alpha = if (s.islandOn) pulse else 0.2f)))
-        }
+        MiniIsland(s, pulse, alertShot)
         Spacer(Modifier.height(12.dp))
         Text(
             if (s.islandOn) "ISLAND AKTIV" else "ISLAND AUS",
@@ -4470,10 +4460,10 @@ private fun HomeHero(s: IslandSettings) {
             fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 3.sp,
         )
         Text("Teste live auf deiner echten Island", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton("MELDUNG", filled = false, modifier = Modifier.weight(1f)) { IslandBus.post(previewAlert()) }
-            PillButton("MUSIK", filled = false, modifier = Modifier.weight(1f)) { IslandBus.upsertOngoing(demoMusic()) }
-            PillButton("TIMER", filled = false, modifier = Modifier.weight(1f)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeroButton(1, "Meldung") { alertShot++; IslandBus.post(previewAlert()) }
+            HeroButton(2, "Musik") { DemoPlayer.start(ctx) }
+            HeroButton(30, "Timer") {
                 val left = 5 * 60_000L
                 IslandBus.upsertOngoing(demoTimer(System.currentTimeMillis() + left, left))
             }
@@ -4481,7 +4471,104 @@ private fun HomeHero(s: IslandSettings) {
     }
 }
 
-/** Startseite des Kreismenüs: Status oben, darunter die Bereiche als Kacheln (wie bei der Island). */
+/** Kleiner Testknopf mit Symbol in der Statuskarte. */
+@Composable
+private fun HeroButton(glyph: Int, label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier.bounceClick(onClick).clip(shape)
+            .border(1.dp, Color.White.copy(alpha = if (AppDesign.nothing) 0.45f else 0.14f), shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SecGlyph(glyph, Muted, 14)
+        Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** Mini-Island in der Statuskarte: spielt nach, was die Testknöpfe auf der echten Island auslösen. */
+@Composable
+private fun MiniIsland(s: IslandSettings, pulse: Float, alertShot: Int) {
+    val ongoing by IslandBus.ongoing.collectAsState()
+    val music = ongoing.firstOrNull { it.key == "demo-music" }
+    val timer = ongoing.firstOrNull { it.key == "demo-timer" }
+    var showAlert by remember { mutableStateOf(false) }
+    LaunchedEffect(alertShot) {
+        if (alertShot > 0) { showAlert = true; delay(3000); showAlert = false }
+    }
+    val mode = when { showAlert -> 1; music != null -> 2; timer != null -> 3; else -> 0 }
+    val w by androidx.compose.animation.core.animateDpAsState(
+        when (mode) { 1 -> 230.dp; 2, 3 -> 186.dp; else -> 150.dp }, spring(dampingRatio = 0.6f, stiffness = 380f), label = "miniW",
+    )
+    val h by androidx.compose.animation.core.animateDpAsState(
+        if (mode == 1) 56.dp else 36.dp, spring(dampingRatio = 0.6f, stiffness = 380f), label = "miniH",
+    )
+    val shape = RoundedCornerShape(50)
+    // Feste Höhe, damit die Karte beim Aufklappen nicht springt.
+    Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.width(w).height(h).clip(shape).background(Color.Black)
+                .border(1.dp, AppAccent.copy(alpha = if (s.islandOn) 0.55f else 0.15f), shape),
+        ) {
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = { ContentTransform(fadeIn(tween(220, delayMillis = 80)) + scaleIn(tween(220, delayMillis = 80), initialScale = 0.8f), fadeOut(tween(90))) },
+                label = "mini",
+            ) { m ->
+                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    when (m) {
+                        1 -> {
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF222222)), contentAlignment = Alignment.Center) { SecGlyph(1, Color.White, 16) }
+                            Column(Modifier.padding(start = 10.dp)) {
+                                Text("Vorschau", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("Neue Meldung", color = Muted, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                        2 -> {
+                            val cover = music?.art
+                            if (cover != null) androidx.compose.foundation.Image(cover, null, Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)))
+                            Spacer(Modifier.weight(1f))
+                            MiniBars(music?.playing == true)
+                        }
+                        3 -> {
+                            SecGlyph(30, Color.White, 16)
+                            Spacer(Modifier.weight(1f))
+                            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+                            LaunchedEffect(Unit) { while (true) { delay(250); now = System.currentTimeMillis() } }
+                            val base = timer?.chronoBase
+                            Text(
+                                if (base != null) clock((base - now).coerceAtLeast(0L)) else "Pause",
+                                color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                            )
+                        }
+                        else -> {
+                            Spacer(Modifier.weight(1f))
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(AppAccent.copy(alpha = if (s.islandOn) pulse else 0.2f)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Kleiner Equalizer: bewegt sich nur, solange die Musik läuft. */
+@Composable
+private fun MiniBars(playing: Boolean) {
+    var t0 by remember { mutableStateOf(0f) }
+    LaunchedEffect(playing) { while (playing) { androidx.compose.runtime.withFrameMillis { t0 = (it % 100_000L) / 1000f } } }
+    val color = AppAccent
+    Canvas(Modifier.size(20.dp, 16.dp)) {
+        val bw = size.width / 7f
+        for (i in 0..3) {
+            val f = if (playing) 0.3f + 0.7f * kotlin.math.abs(kotlin.math.sin(t0 * (4.1f + i * 1.3f) + i)) else 0.25f
+            val bh = size.height * f
+            drawRoundRect(color, Offset(i * bw * 2f, (size.height - bh) / 2f), Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bw / 2f))
+        }
+    }
+}
+
 @Composable
 private fun PieHome(s: IslandSettings, onOpen: (Int) -> Unit) {
     val ctx = LocalContext.current
@@ -4534,7 +4621,8 @@ private fun HomeTab(s: IslandSettings, onOpen: (Int) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEachIndexed { c, sec ->
                     val i = r * 2 + c
-                    Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(i, sec, Modifier.fillMaxWidth()) { onOpen(i) } } }
+                    // Steht eine Kachel allein in der Reihe (Apps), wird sie eine flache Zeile.
+                    Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(i, sec, Modifier.fillMaxWidth(), wide = row.size == 1) { onOpen(i) } } }
                 }
             }
         }
