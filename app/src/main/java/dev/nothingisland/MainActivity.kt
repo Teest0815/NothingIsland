@@ -4465,11 +4465,7 @@ private fun PieHome(s: IslandSettings, onOpen: (Int) -> Unit) {
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(64.dp).clip(CircleShape).background(Color.Black)
-                    .border(1.dp, AppAccent.copy(alpha = if (s.pieOn) 0.55f else 0.15f), CircleShape), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(30.dp).border(2.dp, AppAccent.copy(alpha = if (s.pieOn) 0.9f else 0.25f), CircleShape))
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(AppAccent.copy(alpha = if (s.pieOn) 1f else 0.25f)))
-                }
+                PiePreview(s)
                 Spacer(Modifier.height(12.dp))
                 Text(
                     if (s.pieOn) "KREISMENÜ AKTIV" else "KREISMENÜ AUS",
@@ -4483,13 +4479,12 @@ private fun PieHome(s: IslandSettings, onOpen: (Int) -> Unit) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        PIE_SECS.chunked(2).forEachIndexed { r, row ->
+        PIE_SECS.chunked(1).forEachIndexed { r, row ->
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEachIndexed { c, sec ->
-                    val i = r * 2 + c
+                    val i = r
                     Box(Modifier.weight(1f)) { Reveal(i + 1) { HomeTile(20 + i, sec, Modifier.fillMaxWidth()) { onOpen(i) } } }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
